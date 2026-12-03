@@ -33,9 +33,10 @@ fun Context.dpadFocusForeground(): Drawable {
     val primary = getProperPrimaryColor()
     val strokeWidth = (2 * resources.displayMetrics.density).toInt().coerceAtLeast(2)
     val focused = GradientDrawable().apply {
-        setColor(ColorUtils.setAlphaComponent(primary, 0x38))
+        // Shomer modern focus: a lighter blue-tinted fill and a 2dp accent outline
+        setColor(ColorUtils.setAlphaComponent(primary, 0x30))
         setStroke(strokeWidth, primary)
-        cornerRadius = 4 * resources.displayMetrics.density
+        cornerRadius = 10 * resources.displayMetrics.density
     }
 
     return StateListDrawable().apply {

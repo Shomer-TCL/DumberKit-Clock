@@ -46,7 +46,9 @@ import org.fossify.clock.services.startTimerService
 import org.fossify.commons.FossifyApp
 import org.fossify.commons.extensions.baseConfig
 import org.fossify.commons.extensions.checkAppIconColor
+import org.fossify.commons.helpers.BACKGROUND_COLOR
 import org.fossify.commons.helpers.IS_SYSTEM_THEME_ENABLED
+import org.fossify.commons.helpers.TEXT_COLOR
 import org.fossify.commons.helpers.PREFS_KEY
 import org.fossify.commons.helpers.SIDELOADING_FALSE
 import org.fossify.commons.extensions.notificationManager
@@ -58,6 +60,9 @@ import org.fossify.clock.helpers.removeModdedAppWarning
 
 private const val PURPLE_ICON_SET = "dumberkit_purple_icon"
 private const val ICON_ALIASES_RENAMED = "dumberkit_icon_aliases_renamed"
+private const val OLD_DEFAULT_BACKGROUND = 0xFF161616.toInt()
+private const val OLD_DEFAULT_TEXT = 0xFFEEEEEE.toInt()
+private const val MODERN_DEFAULT_CHECKED_KEY = "shomer_modern_default_checked"
 
 class App : FossifyApp(), LifecycleObserver {
 
@@ -70,6 +75,7 @@ class App : FossifyApp(), LifecycleObserver {
         usePurpleIconByDefault()
         migrateRenamedIconAliases()
         useSystemThemeByDefault()
+        dropOldDefaultColors()
         // Commons calls any build without one of its unused images (removed by the release shrinker) a "fake version"
         // and sends people to its website; this app is built from its own source on purpose
         baseConfig.appSideloadingStatus = SIDELOADING_FALSE
@@ -226,6 +232,24 @@ class App : FossifyApp(), LifecycleObserver {
     }
 
     /** The "System" color theme unless one was chosen; Commons only defaults to it on Android 12+. */
+    /**
+     * Shomer modern look (Dec 2026): the defaults are now the dark slate ones in shomer_colors.xml. Colors saved
+     * earlier that are exactly Commons' old dark defaults were never picked by hand, so they are dropped once and the
+     * new defaults show; any other saved colors stay.
+     */
+    private fun dropOldDefaultColors() {
+        val prefs = getSharedPreferences(PREFS_KEY, MODE_PRIVATE)
+        if (prefs.getBoolean(MODERN_DEFAULT_CHECKED_KEY, false)) {
+            return
+        }
+
+        val editor = prefs.edit().putBoolean(MODERN_DEFAULT_CHECKED_KEY, true)
+        if (prefs.getInt(BACKGROUND_COLOR, 0) == OLD_DEFAULT_BACKGROUND && prefs.getInt(TEXT_COLOR, OLD_DEFAULT_TEXT) == OLD_DEFAULT_TEXT) {
+            editor.remove(BACKGROUND_COLOR).remove(TEXT_COLOR)
+        }
+        editor.apply()
+    }
+
     private fun useSystemThemeByDefault() {
         val prefs = getSharedPreferences(PREFS_KEY, MODE_PRIVATE)
         if (!prefs.contains(IS_SYSTEM_THEME_ENABLED)) {
