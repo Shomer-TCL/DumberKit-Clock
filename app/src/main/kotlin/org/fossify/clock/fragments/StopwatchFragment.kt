@@ -175,7 +175,7 @@ class StopwatchFragment : Fragment(), DpadScreen {
     /** OK starts / pauses, left resets (stopped), right adds a lap (running), like the buttons below the time. */
     override fun onDpadKey(event: KeyEvent): Boolean {
         val action: (() -> Unit)? = when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> ::togglePlayPause
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> ::togglePlayPause
             KeyEvent.KEYCODE_DPAD_LEFT -> if (Stopwatch.state == Stopwatch.State.PAUSED) ::resetStopwatch else null
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (Stopwatch.state == Stopwatch.State.RUNNING) ::addLap else null
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {

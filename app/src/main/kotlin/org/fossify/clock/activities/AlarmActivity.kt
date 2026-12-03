@@ -100,7 +100,8 @@ class AlarmActivity : SimpleActivity() {
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val snooze = when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK -> true
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_BACK -> true
             KeyEvent.KEYCODE_DPAD_RIGHT -> false
             else -> return super.dispatchKeyEvent(event)
         }

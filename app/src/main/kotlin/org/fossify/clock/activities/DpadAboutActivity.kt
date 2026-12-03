@@ -16,6 +16,8 @@ import org.fossify.commons.views.MyTextView
 
 /** App name, version, the keypad shortcuts of each screen and the license; the arrows scroll the page. */
 class DpadAboutActivity : SimpleActivity() {
+    override val dpadRows = true
+
     private val binding by viewBinding(ActivityDpadAboutBinding::inflate)
 
     /** Screen title, then its (key, action) rows. */

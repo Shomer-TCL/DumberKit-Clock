@@ -60,6 +60,8 @@ import java.util.Locale
 import kotlin.system.exitProcess
 
 class SettingsActivity : SimpleActivity() {
+    override val dpadRows = true
+
     private val binding: ActivitySettingsBinding by viewBinding(ActivitySettingsBinding::inflate)
     private val exportActivityResultLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument(EXPORT_BACKUP_MIME_TYPE)) { uri ->

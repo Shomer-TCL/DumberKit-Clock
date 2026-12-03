@@ -93,7 +93,8 @@ class TimerFinishedActivity : SimpleActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val restart = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> true
-            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK -> false
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_BACK -> false
             else -> return super.dispatchKeyEvent(event)
         }
 

@@ -1,3 +1,12 @@
+> **Shomer copy for the TCL Flip 2.** This is a copy of [DumberKit: Clock](https://github.com/lbockaj/DumberKit-Clock)
+> by lbockaj (itself built on Fossify Clock), changed for the TCL Flip 2 (4058G: 240x320, no touch, no Menu key).
+> The licence is unchanged (GPL-3.0, see LICENSE). Changes in this copy:
+> - App id `com.shomer.clock` (debug `com.shomer.clock.debug`), so it installs beside the original.
+> - The left soft key opens the screen's menu, like the Menu key below.
+> - OK clicks on release and a held OK runs the row's hold action once; Up/Down move one row at a time on every
+>   scrolling page (home list, Clock, Alarm, Timer, Settings, About) and scroll in fixed steps where no row is near.
+> - No new number-key shortcuts; the home list keeps its 1-5.
+
 # DumberKit: Clock
 <img alt="Logo" src="graphics/icon.png" width="120" />
 

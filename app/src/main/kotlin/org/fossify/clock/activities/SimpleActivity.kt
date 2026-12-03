@@ -1,10 +1,38 @@
 package org.fossify.clock.activities
 
+import android.view.KeyEvent
+import android.widget.EditText
 import org.fossify.clock.R
+import org.fossify.clock.dpad.OkHold
+import org.fossify.clock.dpad.enclosingPage
+import org.fossify.clock.dpad.pageStep
 import org.fossify.clock.helpers.REPOSITORY_NAME
 import org.fossify.commons.activities.BaseSimpleActivity
 
 open class SimpleActivity : BaseSimpleActivity() {
+    /**
+     * True for a screen of rows on a scrolling page: OK clicks on release, a held OK runs the focused row's long-click
+     * once, and Up/Down move one row (or scroll one step where the next row is far off). The alarm and timer alerts
+     * give the keys their own meaning and keep it false.
+     */
+    protected open val dpadRows = false
+    private val okHold = OkHold()
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (dpadRows) {
+            val focused = currentFocus
+            if (okHold.handle(event, focused)) {
+                return true
+            }
+            if (focused != null && focused !is EditText) {
+                if (focused.enclosingPage()?.pageStep(event) == true) {
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun getAppIconIDs() = arrayListOf(
         R.mipmap.ic_launcher_red,
         R.mipmap.ic_launcher_pink,

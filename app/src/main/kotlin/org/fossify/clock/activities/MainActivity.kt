@@ -81,6 +81,7 @@ import java.util.Locale
 private const val HOME_STATUS_INTERVAL_MS = 1000L
 
 class MainActivity : SimpleActivity() {
+    override val dpadRows = true
     private var showingHome = true
     private var lastHomeRow: View? = null
     private val homeHandler = Handler(Looper.getMainLooper())
@@ -511,7 +512,8 @@ class MainActivity : SimpleActivity() {
         // act on key up: a popup, dialog or screen opened on key down would get the key up and stop reacting to keys
         val isKeyUp = event.action == KeyEvent.ACTION_UP && !event.isCanceled
         when (event.keyCode) {
-            KeyEvent.KEYCODE_MENU -> {
+            // the Flip 2 has no Menu key: the left soft key opens the same menu
+            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SOFT_LEFT -> {
                 if (isKeyUp) {
                     showScreenMenu()
                 }

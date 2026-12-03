@@ -27,7 +27,7 @@
     <string name="dpad_key_left" translatable="false">←</string>
     <string name="dpad_key_right" translatable="false">→</string>
     <string name="dpad_key_digits" translatable="false">1–9, 0</string>
-    <string name="dpad_key_menu" translatable="false">Menu</string>
+    <string name="dpad_key_menu" translatable="false">Left soft key / Menu</string>
     <string name="dpad_key_back">Back</string>
     <string name="dpad_key_home_up_down_action">Move through the list</string>
     <string name="dpad_key_home_ok_action">Open the selected screen</string>

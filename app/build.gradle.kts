@@ -25,7 +25,7 @@ fun hasSigningVars(): Boolean {
 
 base {
     val versionCode = project.property("VERSION_CODE").toString().toInt()
-    archivesName = "dumberkit-clock-$versionCode"
+    archivesName = "shomer-clock-$versionCode"
 }
 
 android {
