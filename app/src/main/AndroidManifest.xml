@@ -97,11 +97,6 @@
         </activity>
 
         <activity
-            android:name=".activities.DpadAboutActivity"
-            android:exported="false"
-            android:parentActivityName=".activities.SettingsActivity" />
-
-        <activity
             android:name=".activities.SettingsActivity"
             android:configChanges="orientation"
             android:exported="true"
