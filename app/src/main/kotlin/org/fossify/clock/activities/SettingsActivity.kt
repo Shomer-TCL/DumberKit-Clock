@@ -1,8 +1,10 @@
 package org.fossify.clock.activities
 
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
@@ -12,11 +14,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import org.fossify.clock.R
 import org.fossify.clock.databinding.ActivitySettingsBinding
 import org.fossify.clock.dialogs.ExportDataDialog
+import org.fossify.clock.extensions.alarmManager
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.openOverOtherAppsSettings
 import org.fossify.clock.extensions.dbHelper
 import org.fossify.clock.extensions.timerDb
 import org.fossify.clock.extensions.updateWidgets
+import org.fossify.clock.helpers.ALARM_NOTIFICATION_CHANNEL_ID
+import org.fossify.clock.helpers.AlarmAccess
+import org.fossify.clock.helpers.AlarmReadinessSetting
 import org.fossify.clock.helpers.DEFAULT_MAX_ALARM_REMINDER_SECS
 import org.fossify.clock.helpers.DEFAULT_MAX_TIMER_REMINDER_SECS
 import org.fossify.clock.helpers.EXPORT_BACKUP_MIME_TYPE
@@ -30,6 +36,7 @@ import org.fossify.clock.helpers.TAB_TIMER
 import org.fossify.clock.helpers.TimerHelper
 import org.fossify.clock.helpers.applyDpadFocusHighlight
 import org.fossify.clock.helpers.applyTouchInputSetting
+import org.fossify.clock.helpers.assessAlarmReadiness
 import org.fossify.clock.helpers.dpadCompactTopBar
 import org.fossify.clock.models.AlarmTimerBackup
 import org.fossify.commons.dialogs.RadioGroupDialog
@@ -110,6 +117,7 @@ class SettingsActivity : SimpleActivity() {
         setupExportData()
         setupImportData()
         setupTouchInput()
+        setupAlarmReadiness()
         setupAlarmOverApps()
         setupAbout()
         updateTextColors(binding.settingsHolder)
@@ -164,6 +172,62 @@ class SettingsActivity : SimpleActivity() {
             binding.settingsTouchInput.toggle()
             config.dpadTouchEnabled = binding.settingsTouchInput.isChecked
             applyTouchInputSetting()
+        }
+    }
+
+    /** Status only; never asks for a permission or changes an alarm. */
+    private fun setupAlarmReadiness() {
+        val notifications = getSystemService(NotificationManager::class.java) ?: return
+        val readiness = assessAlarmReadiness(
+            sdk = Build.VERSION.SDK_INT,
+            exactAlarmsAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms(),
+            notificationsAllowed = notifications.areNotificationsEnabled(),
+            alarmChannelBlocked = notifications.getNotificationChannel(ALARM_NOTIFICATION_CHANNEL_ID)?.importance ==
+                NotificationManager.IMPORTANCE_NONE,
+            fullScreenAlertsAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || notifications.canUseFullScreenIntent(),
+        )
+        fun label(access: AlarmAccess) = getString(
+            when (access) {
+                AlarmAccess.ALLOWED -> R.string.dpad_allowed
+                AlarmAccess.BLOCKED -> R.string.dpad_not_allowed
+                AlarmAccess.NOT_REQUIRED -> R.string.dpad_alarm_no_separate_permission
+            }
+        )
+        binding.settingsAlarmReadiness.text = buildList {
+            add(getString(R.string.dpad_alarm_exact_status, label(readiness.exactAlarms)))
+            add(getString(R.string.dpad_alarm_notification_status, label(readiness.notifications)))
+            add(getString(R.string.dpad_alarm_full_screen_status, label(readiness.fullScreenAlerts)))
+            if (readiness.nextSetting != null) add(getString(R.string.dpad_alarm_readiness_open_settings))
+        }.joinToString("\n")
+
+        val row = binding.settingsAlarmReadinessHolder
+        val nextSetting = readiness.nextSetting
+        if (nextSetting != null) {
+            row.setOnClickListener { openAlarmReadinessSetting(nextSetting) }
+        } else {
+            row.setOnClickListener(null)
+            row.isClickable = false
+            row.isFocusable = false
+        }
+    }
+
+    private fun openAlarmReadinessSetting(setting: AlarmReadinessSetting) {
+        val packageUri = Uri.fromParts("package", packageName, null)
+        val intent = when (setting) {
+            AlarmReadinessSetting.EXACT_ALARMS -> Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri)
+            AlarmReadinessSetting.APP_NOTIFICATIONS -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            AlarmReadinessSetting.ALARM_CHANNEL -> Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, ALARM_NOTIFICATION_CHANNEL_ID)
+            AlarmReadinessSetting.FULL_SCREEN_ALERTS -> Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, packageUri)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            toast(org.fossify.commons.R.string.no_app_found)
+        } catch (_: SecurityException) {
+            toast(org.fossify.commons.R.string.no_app_found)
         }
     }
 

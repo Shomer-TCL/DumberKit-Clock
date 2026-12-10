@@ -62,6 +62,12 @@
     <string name="dpad_overlay_explanation">DumberOS shows no pop-up notifications, so with the phone unlocked a ringing alarm could only be heard, not snoozed or dismissed with the keys. Allow \"Display over other apps\" on the next screen and the alarm will open on the whole screen.</string>
     <string name="dpad_not_now">Not now</string>
     <string name="dpad_alarm_over_apps">Alarm over other apps</string>
+    <string name="dpad_alarm_readiness">Alarm readiness</string>
+    <string name="dpad_alarm_exact_status">Exact alarms: %1$s</string>
+    <string name="dpad_alarm_notification_status">Notifications: %1$s</string>
+    <string name="dpad_alarm_full_screen_status">Full-screen alerts: %1$s</string>
+    <string name="dpad_alarm_no_separate_permission">No separate permission</string>
+    <string name="dpad_alarm_readiness_open_settings">OK: open Android settings</string>
     <string name="dpad_allowed">Allowed</string>
     <string name="dpad_not_allowed">Not allowed, the alarm only rings on an unlocked phone</string>
     <string name="dpad_timer_restart">Again</string>
