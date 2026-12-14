@@ -79,7 +79,8 @@ class KeypadNumberColumns(private val columns: List<NumberPicker>, private val a
         if (digit !in 0..9 || column.displayedValues != null) {
             return false
         }
-        if (isDown) {
+        // A digit can advance focus. Its repeats must not type into the newly focused column.
+        if (isDown && event.repeatCount == 0 && !event.isCanceled) {
             typeDigit(column, digit)
         }
         return true
