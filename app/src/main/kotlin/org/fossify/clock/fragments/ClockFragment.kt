@@ -152,6 +152,7 @@ class ClockFragment : Fragment(), DpadScreen {
         val selectedTimeZones = safeContext.config.selectedTimeZones
         binding.timeZonesList.beVisibleIf(selectedTimeZones.isNotEmpty())
         if (selectedTimeZones.isEmpty()) {
+            (binding.timeZonesList.adapter as? TimeZonesAdapter)?.updateItems(arrayListOf())
             return
         }
 
@@ -220,16 +221,26 @@ class ClockFragment : Fragment(), DpadScreen {
         }
     }
 
-    /** After picking time zones the focus goes to the first newly added one, so the Menu offers deleting it. */
     fun addTimeZone() {
         val safeContext = activity as? SimpleActivity ?: return
+        val screen = binding
+        val list = screen.timeZonesList
         val before = safeContext.config.selectedTimeZones.toSet()
+        val previous = (list.adapter as? TimeZonesAdapter)?.timeZones
+            ?.getOrNull(list.focusedAdapterPosition())?.id
         AddTimeZonesDialog(safeContext) {
             updateTimeZones()
-            val zones = (binding.timeZonesList.adapter as? TimeZonesAdapter)?.timeZones.orEmpty()
-            val added = zones.indexOfFirst { it.id.toString() !in before }
-            if (added != -1) {
-                binding.timeZonesList.post { binding.timeZonesList.focusItem(added) }
+            list.post {
+                if (view !== screen.root || !screen.root.isShown) return@post
+                val displayed = (list.adapter as? TimeZonesAdapter)?.timeZones.orEmpty()
+                when (val target = TimeZoneSaveFocus.choose(before, previous, displayed.map { it.id })) {
+                    TimeZoneSaveFocus.Target.AddRow -> screen.timeZonesAdd.root.requestFocusFromTouch()
+                    TimeZoneSaveFocus.Target.Keep -> Unit
+                    is TimeZoneSaveFocus.Target.Zone -> {
+                        val row = displayed.indexOfFirst { it.id == target.id }
+                        if (row >= 0) list.focusItem(row)
+                    }
+                }
             }
         }
     }
