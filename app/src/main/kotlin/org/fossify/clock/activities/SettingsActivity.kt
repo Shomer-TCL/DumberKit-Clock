@@ -189,7 +189,7 @@ class SettingsActivity : SimpleActivity() {
         fun label(access: AlarmAccess) = getString(
             when (access) {
                 AlarmAccess.ALLOWED -> R.string.dpad_allowed
-                AlarmAccess.BLOCKED -> R.string.dpad_not_allowed
+                AlarmAccess.BLOCKED -> R.string.dpad_alarm_access_blocked
                 AlarmAccess.NOT_REQUIRED -> R.string.dpad_alarm_no_separate_permission
             }
         )
@@ -206,9 +206,9 @@ class SettingsActivity : SimpleActivity() {
             row.setOnClickListener { openAlarmReadinessSetting(nextSetting) }
         } else {
             row.setOnClickListener(null)
-            row.isClickable = false
-            row.isFocusable = false
         }
+        row.isClickable = nextSetting != null
+        row.isFocusable = nextSetting != null
     }
 
     private fun openAlarmReadinessSetting(setting: AlarmReadinessSetting) {

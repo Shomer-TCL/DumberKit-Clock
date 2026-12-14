@@ -66,6 +66,7 @@
     <string name="dpad_alarm_exact_status">Exact alarms: %1$s</string>
     <string name="dpad_alarm_notification_status">Notifications: %1$s</string>
     <string name="dpad_alarm_full_screen_status">Full-screen alerts: %1$s</string>
+    <string name="dpad_alarm_access_blocked">Not allowed</string>
     <string name="dpad_alarm_no_separate_permission">No separate permission</string>
     <string name="dpad_alarm_readiness_open_settings">OK: open Android settings</string>
     <string name="dpad_allowed">Allowed</string>
