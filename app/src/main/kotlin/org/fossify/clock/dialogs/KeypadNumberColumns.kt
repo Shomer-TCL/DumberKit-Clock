@@ -4,7 +4,9 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Toast
 import com.shawnlin.numberpicker.NumberPicker
+import org.fossify.clock.R
 import org.fossify.clock.helpers.applyDpadFocusHighlight
 
 /**
@@ -99,23 +101,28 @@ class KeypadNumberColumns(private val columns: List<NumberPicker>, private val a
     }
 
     private fun typeDigit(column: NumberPicker, digit: Int) {
-        val digits = typedDigits.append(column, digit, SystemClock.uptimeMillis())
-        val typed = digits.toInt()
-        if (typed in column.minValue..column.maxValue) {
-            column.value = typed
-        } else if (digits.length == 1) {
-            // e.g. 0 in the 1–12 hours column: wait for the second digit
-            return
-        }
-
-        // the number is complete when no further digit could keep it in range (two digits, or 3–9 in hours…)
-        if (digits.length >= 2 || typed * 10 > column.maxValue) {
-            typedDigits.clear()
-            val next = columns.getOrNull(columns.indexOf(column) + 1)
-            if (next == null) {
-                afterLast()?.requestFocus()
-            } else if (next.displayedValues == null) {
-                next.requestFocus()
+        val entry = typedDigits.appendNumber(column, digit, SystemClock.uptimeMillis(), column.value)
+        when (entry.action(column.minValue, column.maxValue)) {
+            ColumnDigits.Action.WAIT_PREFIX -> Unit
+            ColumnDigits.Action.PREVIEW -> column.value = entry.number
+            ColumnDigits.Action.REJECT -> {
+                column.value = entry.originalValue
+                typedDigits.clear()
+                Toast.makeText(
+                    column.context,
+                    column.context.getString(R.string.dpad_picker_invalid_number, column.minValue, column.maxValue),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            ColumnDigits.Action.ACCEPT -> {
+                column.value = entry.number
+                typedDigits.clear()
+                val next = columns.getOrNull(columns.indexOf(column) + 1)
+                if (next == null) {
+                    afterLast()?.requestFocus()
+                } else if (next.displayedValues == null) {
+                    next.requestFocus()
+                }
             }
         }
     }
