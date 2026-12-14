@@ -2,6 +2,7 @@ package org.fossify.clock.adapters
 
 import android.annotation.SuppressLint
 import android.view.KeyEvent
+import org.fossify.clock.dpad.OkPressKey
 import android.view.Menu
 import android.view.MotionEvent
 import android.view.View
@@ -57,6 +58,7 @@ class TimerAdapter(
 ), ItemTouchHelperContract {
 
     private var startReorderDragListener: StartReorderDragListener
+    private val timerArrowPress = TimerArrowPress()
 
     companion object {
         private val diffUtil = object : DiffUtil.ItemCallback<Timer>() {
@@ -224,8 +226,14 @@ class TimerAdapter(
                 }
                 // on key up: starting may ask for the notification permission, a dialog opened during a key press
                 // gets no keys
-                if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
-                    setTimerRunning(timer, start)
+                val key = OkPressKey(keyCode, event.deviceId, event.downTime)
+                val selected = currentTimer(holder).takeIf { timerFrame.isFocused && timerFrame.hasWindowFocus() }
+                when {
+                    event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 ->
+                        timerArrowPress.down(key, selected?.id, event.isCanceled)
+                    event.action == KeyEvent.ACTION_UP &&
+                        timerArrowPress.release(key, selected?.id, event.isCanceled) ->
+                        selected?.let { setTimerRunning(it, start) }
                 }
                 true
             }
