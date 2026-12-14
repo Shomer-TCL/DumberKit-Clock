@@ -126,10 +126,9 @@ class EditTimerDialog(val activity: SimpleActivity, timer: Timer, val callback: 
     }
 
     private fun changeDuration() {
-        MyTimePickerDialogDialog(activity, draft.seconds) { seconds ->
-            val timerSeconds = if (seconds <= 0) 10 else seconds
-            draft.seconds = timerSeconds
-            binding.editTimerInitialTime.text = timerSeconds.getFormattedDuration()
+        MyTimePickerDialogDialog(activity, draft.seconds, requirePositiveDuration = true) { seconds ->
+            draft.seconds = seconds
+            binding.editTimerInitialTime.text = seconds.getFormattedDuration()
         }
     }
 
