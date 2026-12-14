@@ -17,14 +17,12 @@ import org.fossify.clock.extensions.createNewAlarm
 import org.fossify.clock.extensions.createNewTimer
 import org.fossify.clock.extensions.dbHelper
 import org.fossify.clock.extensions.getHideTimerPendingIntent
-import org.fossify.clock.extensions.getSkipUpcomingAlarmPendingIntent
 import org.fossify.clock.extensions.isBitSet
 import org.fossify.clock.extensions.secondsToMillis
 import org.fossify.clock.extensions.timerHelper
 import org.fossify.clock.helpers.DEFAULT_ALARM_MINUTES
 import org.fossify.clock.helpers.TODAY_BIT
 import org.fossify.clock.helpers.TOMORROW_BIT
-import org.fossify.clock.helpers.UPCOMING_ALARM_NOTIFICATION_ID
 import org.fossify.clock.helpers.getBitForCalendarDay
 import org.fossify.clock.helpers.getCurrentDayMinutes
 import org.fossify.clock.helpers.getTodayBit
@@ -228,10 +226,7 @@ class IntentHandlerActivity : SimpleActivity() {
                 if (id != null) {
                     val alarm = dbHelper.getAlarmWithId(id)
                     if (alarm != null) {
-                        getSkipUpcomingAlarmPendingIntent(
-                            alarmId = alarm.id,
-                            notificationId = UPCOMING_ALARM_NOTIFICATION_ID
-                        ).send()
+                        alarmController.skipNextOccurrence(alarm.id)
                         EventBus.getDefault().post(AlarmEvent.Refresh)
                         finish()
                     }
@@ -305,10 +300,7 @@ class IntentHandlerActivity : SimpleActivity() {
             }
 
             if (alarms.count() == 1) {
-                getSkipUpcomingAlarmPendingIntent(
-                    alarmId = alarms.first().id,
-                    notificationId = UPCOMING_ALARM_NOTIFICATION_ID
-                ).send()
+                alarmController.skipNextOccurrence(alarms.first().id)
                 EventBus.getDefault().post(AlarmEvent.Refresh)
                 finish()
             } else if (alarms.count() > 1) {
@@ -318,10 +310,7 @@ class IntentHandlerActivity : SimpleActivity() {
                     titleResId = R.string.select_alarm_to_dismiss
                 ) {
                     if (it != null) {
-                        getSkipUpcomingAlarmPendingIntent(
-                            alarmId = it.id,
-                            notificationId = UPCOMING_ALARM_NOTIFICATION_ID
-                        ).send()
+                        alarmController.skipNextOccurrence(it.id)
                     }
                     EventBus.getDefault().post(AlarmEvent.Refresh)
                     finish()

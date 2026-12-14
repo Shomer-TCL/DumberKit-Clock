@@ -46,7 +46,6 @@ import org.fossify.clock.helpers.TIMER_ID
 import org.fossify.clock.helpers.TODAY_BIT
 import org.fossify.clock.helpers.TOMORROW_BIT
 import org.fossify.clock.helpers.TimerHelper
-import org.fossify.clock.helpers.UPCOMING_ALARM_INTENT_ID
 import org.fossify.clock.helpers.formatTime
 import org.fossify.clock.helpers.getAllTimeZones
 import org.fossify.clock.helpers.getDefaultTimeZoneTitle
@@ -59,9 +58,7 @@ import org.fossify.clock.models.Timer
 import org.fossify.clock.models.TimerState
 import org.fossify.clock.receivers.AlarmReceiver
 import org.fossify.clock.receivers.HideTimerReceiver
-import org.fossify.clock.receivers.SkipUpcomingAlarmReceiver
 import org.fossify.clock.receivers.StopAlarmReceiver
-import org.fossify.clock.receivers.UpcomingAlarmReceiver
 import org.fossify.clock.services.SnoozeService
 import org.fossify.commons.extensions.formatMinutesToTimeString
 import org.fossify.commons.extensions.formatSecondsToTimeString
@@ -193,50 +190,35 @@ fun Context.showRemainingTimeMessage(triggerInMillis: Long) {
 }
 
 internal fun Context.setupAlarmClock(alarm: Alarm, triggerTimeMillis: Long): AlarmRegistration {
-    val result = registerAlarmAndNotice(
-        registerAlarm = {
-            AlarmManagerCompat.setAlarmClock(
-                alarmManager,
-                triggerTimeMillis,
-                getOpenAlarmTabIntent(),
-                getAlarmIntent(alarm)
-            )
-        },
-        registerNotice = {
-            // Keep the existing optional skip notification timing.
-            val dismissalTriggerTime =
-                if (triggerTimeMillis - System.currentTimeMillis() < 10.minutes.inWholeMilliseconds) {
-                    System.currentTimeMillis() + 500
-                } else {
-                    triggerTimeMillis - 10.minutes.inWholeMilliseconds
-                }
-            AlarmManagerCompat.setExactAndAllowWhileIdle(
-                alarmManager,
-                0,
-                dismissalTriggerTime,
-                getUpcomingAlarmPendingIntent(alarm)
-            )
-        },
-    )
+    val result = synchronized(upcomingAlarmLock) {
+        runCatching { retireUpcomingAlarm(alarm.id) }
+        registerAlarmAndNotice(
+            registerAlarm = {
+                AlarmManagerCompat.setAlarmClock(
+                    alarmManager,
+                    triggerTimeMillis,
+                    getOpenAlarmTabIntent(),
+                    getAlarmIntent(alarm)
+                )
+            },
+            registerNotice = {
+                // Keep the existing optional skip notification timing.
+                val dismissalTriggerTime =
+                    if (triggerTimeMillis - System.currentTimeMillis() < 10.minutes.inWholeMilliseconds) {
+                        System.currentTimeMillis() + 500
+                    } else {
+                        triggerTimeMillis - 10.minutes.inWholeMilliseconds
+                    }
+                registerUpcomingAlarm(alarm, triggerTimeMillis, dismissalTriggerTime)
+            },
+        )
+    }
     when (result) {
         AlarmRegistration.FAILED -> toast(R.string.dpad_alarm_schedule_failed)
         AlarmRegistration.ALARM_ONLY -> toast(R.string.dpad_alarm_notice_failed)
         AlarmRegistration.COMPLETE -> Unit
     }
     return result
-}
-
-fun Context.getUpcomingAlarmPendingIntent(alarm: Alarm): PendingIntent {
-    val intent = Intent(this, UpcomingAlarmReceiver::class.java).apply {
-        putExtra(ALARM_ID, alarm.id)
-    }
-
-    return PendingIntent.getBroadcast(
-        this,
-        UPCOMING_ALARM_INTENT_ID,
-        intent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
 }
 
 fun Context.getOpenAlarmTabIntent(): PendingIntent {
@@ -285,9 +267,10 @@ fun Context.getAlarmIntent(alarm: Alarm): PendingIntent {
 }
 
 fun Context.cancelAlarmClock(alarm: Alarm) {
-    val alarmManager = alarmManager
-    alarmManager.cancel(getAlarmIntent(alarm))
-    alarmManager.cancel(getUpcomingAlarmPendingIntent(alarm))
+    synchronized(upcomingAlarmLock) {
+        alarmManager.cancel(getAlarmIntent(alarm))
+        runCatching { retireUpcomingAlarm(alarm.id) }
+    }
 }
 
 fun Context.hideNotification(id: Int) {
@@ -530,19 +513,6 @@ fun Context.getStopAlarmPendingIntent(alarm: Alarm): PendingIntent {
     return PendingIntent.getBroadcast(
         this,
         alarm.id,
-        intent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
-}
-
-fun Context.getSkipUpcomingAlarmPendingIntent(alarmId: Int, notificationId: Int): PendingIntent {
-    val intent = Intent(this, SkipUpcomingAlarmReceiver::class.java).apply {
-        putExtra(ALARM_ID, alarmId)
-        putExtra(NOTIFICATION_ID, notificationId)
-    }
-    return PendingIntent.getBroadcast(
-        this,
-        alarmId,
         intent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )

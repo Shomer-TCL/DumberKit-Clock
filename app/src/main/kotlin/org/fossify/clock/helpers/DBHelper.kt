@@ -8,6 +8,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.text.TextUtils
 import org.fossify.clock.extensions.cancelAlarmClock
+import org.fossify.clock.extensions.upcomingAlarmLock
 import org.fossify.clock.extensions.createNewAlarm
 import org.fossify.clock.models.Alarm
 import org.fossify.commons.extensions.getIntValue
@@ -82,22 +83,22 @@ class DBHelper private constructor(
         return db.insert(ALARMS_TABLE_NAME, null, values).toInt()
     }
 
-    fun updateAlarm(alarm: Alarm): Boolean {
+    fun updateAlarm(alarm: Alarm): Boolean = synchronized(upcomingAlarmLock) {
         val selectionArgs = arrayOf(alarm.id.toString())
         val values = fillAlarmContentValues(alarm)
         val selection = "$COL_ID = ?"
-        return mDb.update(ALARMS_TABLE_NAME, values, selection, selectionArgs) == 1
+        mDb.update(ALARMS_TABLE_NAME, values, selection, selectionArgs) == 1
     }
 
-    fun updateAlarmEnabledState(id: Int, isEnabled: Boolean): Boolean {
+    fun updateAlarmEnabledState(id: Int, isEnabled: Boolean): Boolean = synchronized(upcomingAlarmLock) {
         val selectionArgs = arrayOf(id.toString())
         val values = ContentValues()
         values.put(COL_IS_ENABLED, isEnabled)
         val selection = "$COL_ID = ?"
-        return mDb.update(ALARMS_TABLE_NAME, values, selection, selectionArgs) == 1
+        mDb.update(ALARMS_TABLE_NAME, values, selection, selectionArgs) == 1
     }
 
-    fun deleteAlarms(alarms: ArrayList<Alarm>) {
+    fun deleteAlarms(alarms: ArrayList<Alarm>): Unit = synchronized(upcomingAlarmLock) {
         alarms.filter { it.isEnabled }.forEach {
             context.cancelAlarmClock(it)
         }

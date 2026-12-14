@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import org.fossify.clock.extensions.cancelAlarmClock
+import org.fossify.clock.extensions.claimUpcomingAlarm
+import org.fossify.clock.extensions.upcomingAlarmLock
 import org.fossify.clock.extensions.dbHelper
 import org.fossify.clock.extensions.setupAlarmClock
 import org.fossify.clock.extensions.showRemainingTimeMessage
@@ -63,32 +65,48 @@ class AlarmController(
      */
     fun skipNextOccurrence(alarmId: Int) {
         ensureBackgroundThread {
-            val alarm = db.getAlarmWithId(alarmId) ?: return@ensureBackgroundThread
-            context.cancelAlarmClock(alarm)
+            val skipped = synchronized(upcomingAlarmLock) {
+                val alarm = db.getAlarmWithId(alarmId) ?: return@synchronized false
+                skipAlarm(alarm)
+                true
+            }
+            if (skipped) notifyObservers()
+        }
+    }
 
-            // Schedule the *next* occurrence based on the original repeating schedule.
-            if (alarm.isRecurring()) {
-                // TODO: This is a bit of a hack. Skipped alarms should be tracked properly.
-                val todayBitmask = getTodayBit()
-                if (alarm.days and todayBitmask != 0) {
-                    // If there are other days set, schedule based on those remaining days.
-                    val remainingDays = alarm.days.removeBit(todayBitmask)
-                    if (remainingDays > 0) {
-                        val alarmForScheduling = alarm.copy(days = remainingDays)
-                        scheduleNextAlarm(alarmForScheduling)
-                    } else {
-                        // Today was the ONLY weekday set. Skipping it means no weekdays are left.
-                        // TODO: But does this mean the alarm won't be scheduled for next week?
-                    }
+    internal fun skipNextOccurrence(occurrence: UpcomingAlarmOccurrence): Boolean {
+        val skipped = synchronized(upcomingAlarmLock) {
+            val alarm = context.claimUpcomingAlarm(occurrence) ?: return@synchronized false
+            skipAlarm(alarm)
+            true
+        }
+        if (skipped) notifyObservers()
+        return skipped
+    }
+
+    private fun skipAlarm(alarm: Alarm) {
+        context.cancelAlarmClock(alarm)
+
+        // Schedule the *next* occurrence based on the original repeating schedule.
+        if (alarm.isRecurring()) {
+            // TODO: This is a bit of a hack. Skipped alarms should be tracked properly.
+            val todayBitmask = getTodayBit()
+            if (alarm.days and todayBitmask != 0) {
+                // If there are other days set, schedule based on those remaining days.
+                val remainingDays = alarm.days.removeBit(todayBitmask)
+                if (remainingDays > 0) {
+                    val alarmForScheduling = alarm.copy(days = remainingDays)
+                    scheduleNextAlarm(alarmForScheduling)
                 } else {
-                    // Not scheduled for today anyway, just reschedule the alarm.
-                    scheduleNextAlarm(alarm)
+                    // Today was the ONLY weekday set. Skipping it means no weekdays are left.
+                    // TODO: But does this mean the alarm won't be scheduled for next week?
                 }
             } else {
-                disableOrDeleteOneTimeAlarm(alarm)
+                // Not scheduled for today anyway, just reschedule the alarm.
+                scheduleNextAlarm(alarm)
             }
-
-            notifyObservers()
+        } else {
+            disableOrDeleteOneTimeAlarm(alarm)
         }
     }
 
