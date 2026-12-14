@@ -102,6 +102,7 @@ class AlarmsAdapter(
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+        holder.itemView.setTag(R.id.dpad_press_binding, Any())
         val alarm = alarms[position]
         holder.bindView(
             any = alarm,

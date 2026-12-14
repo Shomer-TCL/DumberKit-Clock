@@ -509,6 +509,7 @@ class MainActivity : SimpleActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        interruptOkHoldForOtherKey(event)
         // act on key up: a popup, dialog or screen opened on key down would get the key up and stop reacting to keys
         val isKeyUp = event.action == KeyEvent.ACTION_UP && !event.isCanceled
         when (event.keyCode) {

@@ -1,6 +1,8 @@
 package org.fossify.clock.activities
 
+import android.os.Bundle
 import android.view.KeyEvent
+import android.view.ViewTreeObserver
 import android.widget.EditText
 import org.fossify.clock.R
 import org.fossify.clock.dpad.OkHold
@@ -17,9 +19,30 @@ open class SimpleActivity : BaseSimpleActivity() {
      */
     protected open val dpadRows = false
     private val okHold = OkHold()
+    private val cancelOkOnFocusChange = ViewTreeObserver.OnGlobalFocusChangeListener { old, new ->
+        if (old !== new) okHold.cancel()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (dpadRows) window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener(cancelOkOnFocusChange)
+    }
+
+    override fun onDestroy() {
+        if (dpadRows) window.decorView.viewTreeObserver.removeOnGlobalFocusChangeListener(cancelOkOnFocusChange)
+        super.onDestroy()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (!hasFocus) okHold.cancel()
+        super.onWindowFocusChanged(hasFocus)
+    }
+
+    protected fun interruptOkHoldForOtherKey(event: KeyEvent) = okHold.interruptForOtherKey(event)
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (dpadRows) {
+            interruptOkHoldForOtherKey(event)
             val focused = currentFocus
             if (okHold.handle(event, focused)) {
                 return true

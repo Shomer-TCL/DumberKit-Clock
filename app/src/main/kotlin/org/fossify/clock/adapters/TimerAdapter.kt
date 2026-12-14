@@ -150,6 +150,7 @@ class TimerAdapter(
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+        holder.itemView.setTag(R.id.dpad_press_binding, Any())
         holder.bindView(
             item = getItem(position),
             allowSingleClick = true,
