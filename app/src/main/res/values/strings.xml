@@ -65,4 +65,5 @@
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res
     -->
 
+    <string name="dpad_alarm_save_failed">Could not save the alarm. Your changes have not been applied. Try Save again.</string>
 </resources>

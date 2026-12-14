@@ -16,6 +16,7 @@ import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.dbHelper
 import org.fossify.clock.extensions.getFormattedTime
 import org.fossify.clock.extensions.handleFullScreenNotificationsPermission
+import org.fossify.clock.helpers.AlarmEditDraft
 import org.fossify.clock.helpers.PICK_AUDIO_FILE_INTENT_ID
 import org.fossify.clock.helpers.applyDpadFocusHighlight
 import org.fossify.clock.helpers.moveFocusOnUpDown
@@ -37,10 +38,12 @@ import org.fossify.commons.models.AlarmSound
 
 class EditAlarmDialog(
     val activity: SimpleActivity,
-    val alarm: Alarm,
+    initialAlarm: Alarm,
     val onDismiss: () -> Unit = {},
-    val callback: (alarmId: Int) -> Unit,
+    val callback: (saved: Alarm) -> Unit,
 ) {
+    private val draft = AlarmEditDraft(initialAlarm)
+    private val alarm = draft.alarm
     private val binding = DialogEditAlarmBinding.inflate(activity.layoutInflater)
     private val textColor = activity.getProperTextColor()
 
@@ -100,7 +103,10 @@ class EditAlarmDialog(
         }
 
         activity.getAlertDialogBuilder()
-            .setOnDismissListener { onDismiss() }
+            .setOnDismissListener {
+                draft.cancel()
+                onDismiss()
+            }
             .apply {
                 activity.setupDialogStuff(binding.root, this) { alertDialog ->
                     setupForKeys()
@@ -120,29 +126,30 @@ class EditAlarmDialog(
                             return@setupDpadSaveCancelRows
                         }
 
-                        updateNonRecurringAlarmDay(alarm)
+                        val attempt = draft.begin { candidate ->
+                            updateNonRecurringAlarmDay(candidate)
+                            candidate.label = binding.editAlarm.value
+                            candidate.isEnabled = true
+                            candidate.oneShot = false
+                        } ?: return@setupDpadSaveCancelRows
 
-                        alarm.label = binding.editAlarm.value
-                        alarm.isEnabled = true
-                        alarm.oneShot = false
-
-                        var alarmId = alarm.id
                         activity.handleFullScreenNotificationsPermission { granted ->
-                            if (granted) {
-                                if (alarm.id == 0) {
-                                    alarmId = activity.dbHelper.insertAlarm(alarm)
-                                    if (alarmId == -1) {
-                                        activity.toast(org.fossify.commons.R.string.unknown_error_occurred)
-                                    }
-                                } else {
-                                    if (!activity.dbHelper.updateAlarm(alarm)) {
-                                        activity.toast(org.fossify.commons.R.string.unknown_error_occurred)
-                                    }
+                            if (!alertDialog.isShowing || activity.isFinishing || activity.isDestroyed) {
+                                draft.cancel()
+                                return@handleFullScreenNotificationsPermission
+                            }
+                            when (val result = draft.finish(
+                                attempt, granted,
+                                insert = { activity.dbHelper.insertAlarm(it) },
+                                update = { activity.dbHelper.updateAlarm(it) },
+                            )) {
+                                AlarmEditDraft.Result.Ignored -> Unit
+                                AlarmEditDraft.Result.Failed -> activity.toast(R.string.dpad_alarm_save_failed)
+                                is AlarmEditDraft.Result.Saved -> {
+                                    activity.config.alarmLastConfig = result.alarm
+                                    callback(result.alarm)
+                                    alertDialog.dismiss()
                                 }
-
-                                activity.config.alarmLastConfig = alarm
-                                callback(alarmId)
-                                alertDialog.dismiss()
                             }
                         }
                     }

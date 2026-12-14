@@ -226,11 +226,13 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
     }
 
     private fun openEditAlarm(alarm: Alarm) {
-        currentEditAlarmDialog = EditAlarmDialog(activity as SimpleActivity, alarm) {
-            alarm.id = it
-            currentEditAlarmDialog = null
+        currentEditAlarmDialog = EditAlarmDialog(
+            activity as SimpleActivity,
+            alarm,
+            onDismiss = { currentEditAlarmDialog = null },
+        ) { saved ->
             setupAlarms()
-            checkAlarmState(alarm)
+            checkAlarmState(saved)
         }
     }
 

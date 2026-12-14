@@ -362,9 +362,8 @@ class IntentHandlerActivity : SimpleActivity() {
     }
 
     private fun openEditAlarm(alarm: Alarm) {
-        EditAlarmDialog(this, alarm, onDismiss = { finish() }) {
-            alarm.id = it
-            startAlarm(alarm)
+        EditAlarmDialog(this, alarm, onDismiss = { finish() }) { saved ->
+            startAlarm(saved)
             finish()
         }
     }
