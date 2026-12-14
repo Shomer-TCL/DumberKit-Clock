@@ -19,6 +19,8 @@ import org.fossify.clock.BuildConfig
 import org.fossify.clock.R
 import org.fossify.clock.adapters.ViewPagerAdapter
 import org.fossify.clock.databinding.ActivityMainBinding
+import org.fossify.clock.dpad.OkPress
+import org.fossify.clock.dpad.OkPressKey
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.getClosestEnabledAlarmString
@@ -83,6 +85,7 @@ private const val HOME_STATUS_INTERVAL_MS = 1000L
 class MainActivity : SimpleActivity() {
     override val dpadRows = true
     private var showingHome = true
+    private val homeDigitPress = OkPress()
     private var lastHomeRow: View? = null
     private val homeHandler = Handler(Looper.getMainLooper())
     private val homeStatusUpdater = object : Runnable {
@@ -214,6 +217,7 @@ class MainActivity : SimpleActivity() {
     }
 
     override fun onPause() {
+        homeDigitPress.cancel()
         super.onPause()
         homeHandler.removeCallbacks(homeStatusUpdater)
         storeStateVariables()
@@ -407,6 +411,7 @@ class MainActivity : SimpleActivity() {
     }
 
     private fun showHome() {
+        homeDigitPress.cancel()
         showingHome = true
         // invisible, not gone: the screens stay laid out, so one opens with its items already there (no flicker of
         // the focus over a half-built screen)
@@ -421,6 +426,7 @@ class MainActivity : SimpleActivity() {
     /** On the phone the window gets the focus only after the home list was shown: focus a row then. */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) homeDigitPress.cancel()
         if (hasFocus && (currentFocus == null || currentFocus is NestedScrollView)) {
             if (showingHome) {
                 (lastHomeRow ?: binding.homeClock).requestFocusFromTouch()
@@ -431,6 +437,7 @@ class MainActivity : SimpleActivity() {
     }
 
     private fun showScreen(index: Int) {
+        homeDigitPress.cancel()
         showingHome = false
         binding.viewPager.beVisible()
         binding.viewPager.setCurrentItem(index, false)
@@ -510,6 +517,8 @@ class MainActivity : SimpleActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         interruptOkHoldForOtherKey(event)
+        val freshDown = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        if (freshDown) homeDigitPress.cancel()
         // act on key up: a popup, dialog or screen opened on key down would get the key up and stop reacting to keys
         val isKeyUp = event.action == KeyEvent.ACTION_UP && !event.isCanceled
         when (event.keyCode) {
@@ -529,8 +538,13 @@ class MainActivity : SimpleActivity() {
             }
 
             in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_5 -> if (showingHome) {
-                if (isKeyUp) {
-                    homeRows[event.keyCode - KeyEvent.KEYCODE_1].performClick()
+                val row = homeRows[event.keyCode - KeyEvent.KEYCODE_1]
+                val key = OkPressKey(event.keyCode, event.deviceId, event.downTime)
+                if (freshDown && !event.isCanceled && hasWindowFocus()) {
+                    homeDigitPress.begin(key, row, null)
+                } else if (event.action == KeyEvent.ACTION_UP &&
+                    homeDigitPress.release(key, row, null, event.isCanceled || !hasWindowFocus())) {
+                    row.performClick()
                 }
                 return true
             }
