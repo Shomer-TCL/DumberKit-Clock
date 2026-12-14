@@ -61,18 +61,11 @@ class ClockFragment : Fragment(), DpadScreen {
         val safeContext = context ?: return
         binding.clockDate.setTextColor(safeContext.getProperTextColor())
         binding.clockTimeZone.setTextColor(safeContext.getProperTextColor())
-        binding.clockTimeZone.text = getOwnTimeZoneTitle()
+        updateOwnTimeZoneTitle()
     }
 
-    /** "GMT+02:00 Bratislava": the current offset (summer time included) and the city of the phone's time zone. */
-    private fun getOwnTimeZoneTitle(): String {
-        val zone = TimeZone.getDefault()
-        val offsetMinutes = zone.getOffset(System.currentTimeMillis()) / 60000
-        val sign = if (offsetMinutes < 0) "-" else "+"
-        val hours = Math.abs(offsetMinutes) / 60
-        val minutes = Math.abs(offsetMinutes) % 60
-        val city = zone.id.substringAfterLast('/').replace('_', ' ')
-        return String.format(Locale.US, "GMT%s%02d:%02d %s", sign, hours, minutes, city)
+    private fun updateOwnTimeZoneTitle() {
+        binding.clockTimeZone.text = ownTimeZoneTitle(TimeZone.getDefault(), System.currentTimeMillis())
     }
 
     override fun onPause() {
@@ -121,6 +114,8 @@ class ClockFragment : Fragment(), DpadScreen {
                 updateDate()
             }
 
+            // The system may change zone or DST offset while this screen remains visible.
+            updateOwnTimeZoneTitle()
             (binding.timeZonesList.adapter as? TimeZonesAdapter)?.updateTimes()
         }
 
@@ -244,4 +239,13 @@ class ClockFragment : Fragment(), DpadScreen {
             }
         }
     }
+}
+
+/** Current UTC offset (including DST) and the city of the phone's time zone. */
+internal fun ownTimeZoneTitle(zone: TimeZone, atMillis: Long): String {
+    val offsetMinutes = zone.getOffset(atMillis) / 60_000
+    val sign = if (offsetMinutes < 0) "-" else "+"
+    val absoluteMinutes = kotlin.math.abs(offsetMinutes)
+    val city = zone.id.substringAfterLast('/').replace('_', ' ')
+    return String.format(Locale.US, "GMT%s%02d:%02d %s", sign, absoluteMinutes / 60, absoluteMinutes % 60, city)
 }
