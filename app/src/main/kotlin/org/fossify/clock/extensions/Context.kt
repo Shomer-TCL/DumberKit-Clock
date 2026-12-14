@@ -26,6 +26,7 @@ import org.fossify.clock.activities.SnoozeReminderActivity
 import org.fossify.clock.activities.SplashActivity
 import org.fossify.clock.databases.AppDatabase
 import org.fossify.clock.helpers.ALARM_ID
+import org.fossify.clock.helpers.timeZoneTitleOverride
 import org.fossify.clock.helpers.AlarmController
 import org.fossify.clock.helpers.AlarmRegistration
 import org.fossify.clock.helpers.Config
@@ -121,7 +122,9 @@ fun Context.getEditedTimeZonesMap(): HashMap<Int, String> {
     val editedTitlesMap = HashMap<Int, String>()
     editedTimeZoneTitles.forEach {
         val parts = it.split(EDITED_TIME_ZONE_SEPARATOR.toRegex(), 2)
-        editedTitlesMap[parts[0].toInt()] = parts[1]
+        timeZoneTitleOverride(parts[1])?.let { title ->
+            editedTitlesMap[parts[0].toInt()] = title
+        }
     }
     return editedTitlesMap
 }

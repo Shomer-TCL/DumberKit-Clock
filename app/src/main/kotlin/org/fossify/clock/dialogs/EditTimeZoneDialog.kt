@@ -8,6 +8,7 @@ import org.fossify.clock.extensions.getModifiedTimeZoneTitle
 import org.fossify.clock.helpers.EDITED_TIME_ZONE_SEPARATOR
 import org.fossify.clock.helpers.getDefaultTimeZoneTitle
 import org.fossify.clock.helpers.moveFocusOnUpDown
+import org.fossify.clock.helpers.timeZoneTitleOverride
 import org.fossify.clock.models.MyTimeZone
 import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.extensions.setupDialogStuff
@@ -38,10 +39,11 @@ class EditTimeZoneDialog(val activity: SimpleActivity, val myTimeZone: MyTimeZon
     private fun dialogConfirmed(newTitle: String) {
         val editedTitlesMap = activity.getEditedTimeZonesMap()
 
-        if (newTitle.isEmpty()) {
+        val title = timeZoneTitleOverride(newTitle)
+        if (title == null) {
             editedTitlesMap.remove(myTimeZone.id)
         } else {
-            editedTitlesMap[myTimeZone.id] = newTitle
+            editedTitlesMap[myTimeZone.id] = title
         }
 
         val newTitlesSet = HashSet<String>()
