@@ -27,6 +27,7 @@ import org.fossify.clock.activities.SplashActivity
 import org.fossify.clock.databases.AppDatabase
 import org.fossify.clock.helpers.ALARM_ID
 import org.fossify.clock.helpers.AlarmController
+import org.fossify.clock.helpers.AlarmRegistration
 import org.fossify.clock.helpers.Config
 import org.fossify.clock.helpers.DBHelper
 import org.fossify.clock.helpers.EDITED_TIME_ZONE_SEPARATOR
@@ -50,6 +51,7 @@ import org.fossify.clock.helpers.formatTime
 import org.fossify.clock.helpers.getAllTimeZones
 import org.fossify.clock.helpers.getDefaultTimeZoneTitle
 import org.fossify.clock.helpers.getTimeOfNextAlarm
+import org.fossify.clock.helpers.registerAlarmAndNotice
 import org.fossify.clock.interfaces.TimerDao
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.MyTimeZone
@@ -190,33 +192,38 @@ fun Context.showRemainingTimeMessage(triggerInMillis: Long) {
     )
 }
 
-fun Context.setupAlarmClock(alarm: Alarm, triggerTimeMillis: Long) {
-    val alarmManager = alarmManager
-    try {
-        AlarmManagerCompat.setAlarmClock(
-            alarmManager,
-            triggerTimeMillis,
-            getOpenAlarmTabIntent(),
-            getAlarmIntent(alarm)
-        )
-
-        // show a notification to allow dismissing the alarm 10 minutes before it actually triggers
-        val dismissalTriggerTime =
-            if (triggerTimeMillis - System.currentTimeMillis() < 10.minutes.inWholeMilliseconds) {
-                System.currentTimeMillis() + 500
-            } else {
-                triggerTimeMillis - 10.minutes.inWholeMilliseconds
-            }
-
-        AlarmManagerCompat.setExactAndAllowWhileIdle(
-            alarmManager,
-            0,
-            dismissalTriggerTime,
-            getUpcomingAlarmPendingIntent(alarm)
-        )
-    } catch (e: Exception) {
-        showErrorToast(e)
+internal fun Context.setupAlarmClock(alarm: Alarm, triggerTimeMillis: Long): AlarmRegistration {
+    val result = registerAlarmAndNotice(
+        registerAlarm = {
+            AlarmManagerCompat.setAlarmClock(
+                alarmManager,
+                triggerTimeMillis,
+                getOpenAlarmTabIntent(),
+                getAlarmIntent(alarm)
+            )
+        },
+        registerNotice = {
+            // Keep the existing optional skip notification timing.
+            val dismissalTriggerTime =
+                if (triggerTimeMillis - System.currentTimeMillis() < 10.minutes.inWholeMilliseconds) {
+                    System.currentTimeMillis() + 500
+                } else {
+                    triggerTimeMillis - 10.minutes.inWholeMilliseconds
+                }
+            AlarmManagerCompat.setExactAndAllowWhileIdle(
+                alarmManager,
+                0,
+                dismissalTriggerTime,
+                getUpcomingAlarmPendingIntent(alarm)
+            )
+        },
+    )
+    when (result) {
+        AlarmRegistration.FAILED -> toast(R.string.dpad_alarm_schedule_failed)
+        AlarmRegistration.ALARM_ONLY -> toast(R.string.dpad_alarm_notice_failed)
+        AlarmRegistration.COMPLETE -> Unit
     }
+    return result
 }
 
 fun Context.getUpcomingAlarmPendingIntent(alarm: Alarm): PendingIntent {

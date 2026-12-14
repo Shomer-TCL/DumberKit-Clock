@@ -66,4 +66,6 @@
     -->
 
     <string name="dpad_alarm_save_failed">Could not save the alarm. Your changes have not been applied. Try Save again.</string>
+    <string name="dpad_alarm_schedule_failed">Android did not confirm scheduling the alarm. Check exact alarm access, then open the alarm and try again.</string>
+    <string name="dpad_alarm_notice_failed">The alarm is scheduled, but its advance notification could not be set.</string>
 </resources>

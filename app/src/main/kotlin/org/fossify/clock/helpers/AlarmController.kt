@@ -195,9 +195,9 @@ class AlarmController(
 
     private fun scheduleNextAlarm(alarm: Alarm, showToast: Boolean = false) {
         val triggerTimeMillis = getTimeOfNextAlarm(alarm)?.timeInMillis ?: return
-        context.setupAlarmClock(alarm = alarm, triggerTimeMillis = triggerTimeMillis)
+        val registration = context.setupAlarmClock(alarm = alarm, triggerTimeMillis = triggerTimeMillis)
 
-        if (showToast) {
+        if (showToast && registration == AlarmRegistration.COMPLETE) {
             val now = Calendar.getInstance()
             val triggerInMillis = triggerTimeMillis - now.timeInMillis
             context.showRemainingTimeMessage(triggerInMillis)
