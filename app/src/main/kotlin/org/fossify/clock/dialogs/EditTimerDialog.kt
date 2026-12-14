@@ -19,6 +19,7 @@ class EditTimerDialog(val activity: SimpleActivity, timer: Timer, val callback: 
     private val binding = DialogEditTimerBinding.inflate(activity.layoutInflater)
     private val textColor = activity.getProperTextColor()
     private val editDraft = TimerEditDraft(timer)
+    private val saveGate = TimerSaveGate()
     private val draft = editDraft.value
 
     init {
@@ -71,11 +72,25 @@ class EditTimerDialog(val activity: SimpleActivity, timer: Timer, val callback: 
                 activity.setupDialogStuff(binding.root, this) { alertDialog ->
                     setupForKeys()
                     setupDpadSaveCancelRows(binding.editTimerRows.root, onCancel = alertDialog::dismiss) {
+                        if (!saveGate.tryStart()) return@setupDpadSaveCancelRows
+
                         val savedTimer = editDraft.snapshot(binding.editTimer.value)
-                        activity.timerHelper.insertOrUpdateTimer(savedTimer) {
-                            activity.config.timerLastConfig = savedTimer
-                            callback(it)
-                            alertDialog.dismiss()
+                        activity.timerHelper.saveTimerFromEditor(savedTimer) { result ->
+                            activity.runOnUiThread {
+                                result.fold(
+                                    onSuccess = { id ->
+                                        activity.config.timerLastConfig = savedTimer
+                                        callback(id)
+                                        if (alertDialog.isShowing) alertDialog.dismiss()
+                                    },
+                                    onFailure = {
+                                        saveGate.allowRetry()
+                                        if (alertDialog.isShowing) {
+                                            activity.toast(org.fossify.commons.R.string.unknown_error_occurred)
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
                 }

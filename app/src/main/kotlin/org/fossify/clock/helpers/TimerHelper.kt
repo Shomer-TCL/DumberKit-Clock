@@ -39,6 +39,18 @@ class TimerHelper(val context: Context) {
         }
     }
 
+    /** The editor needs a failure result so it can stay open and allow a deliberate retry. */
+    fun saveTimerFromEditor(timer: Timer, callback: (Result<Long>) -> Unit) {
+        ensureBackgroundThread {
+            val result = try {
+                Result.success(timerDao.insertOrUpdateTimer(timer))
+            } catch (error: Exception) {
+                Result.failure(error)
+            }
+            callback(result)
+        }
+    }
+
     fun deleteTimer(id: Int, callback: () -> Unit = {}) {
         ensureBackgroundThread {
             timerDao.deleteTimer(id)
