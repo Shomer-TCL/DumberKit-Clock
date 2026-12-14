@@ -237,25 +237,27 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
     }
 
     override fun alarmToggled(id: Int, isEnabled: Boolean) {
-        (activity as SimpleActivity).handleFullScreenNotificationsPermission { granted ->
-            if (granted) {
-                if (requireContext().dbHelper.updateAlarmEnabledState(id, isEnabled)) {
-                    val alarm = alarms.firstOrNull { it.id == id }
-                        ?: return@handleFullScreenNotificationsPermission
+        val screenActivity = activity as? SimpleActivity ?: return
+        dispatchAlarmToggle(
+            enabling = isEnabled,
+            requestPermission = { onResult -> screenActivity.handleFullScreenNotificationsPermission(onResult) },
+            applyToggle = {
+                val currentContext = context ?: return@dispatchAlarmToggle
+                if (currentContext.dbHelper.updateAlarmEnabledState(id, isEnabled)) {
+                    val alarm = alarms.firstOrNull { it.id == id } ?: return@dispatchAlarmToggle
                     alarm.isEnabled = isEnabled
                     checkAlarmState(alarm)
                     if (!alarm.isEnabled && alarm.oneShot) {
-                        requireContext().dbHelper.deleteAlarms(arrayListOf(alarm))
+                        currentContext.dbHelper.deleteAlarms(arrayListOf(alarm))
                         setupAlarms()
                     }
                 } else {
-                    requireActivity().toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    screenActivity.toast(org.fossify.commons.R.string.unknown_error_occurred)
                 }
-                requireContext().updateWidgets()
-            } else {
-                setupAlarms()
-            }
-        }
+                currentContext.updateWidgets()
+            },
+            onDenied = ::setupAlarms,
+        )
     }
 
     private fun checkAlarmState(alarm: Alarm) {
