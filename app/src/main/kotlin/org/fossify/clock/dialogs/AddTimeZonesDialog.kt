@@ -1,6 +1,7 @@
 package org.fossify.clock.dialogs
 
 import android.view.KeyEvent
+import android.view.View
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -79,23 +80,26 @@ class AddTimeZonesDialog(val activity: SimpleActivity, private val callback: () 
         }
     }
 
-    /** Right from any row jumps to Save, left from there back to the row. */
+    /** Toward the end-side controls jumps to Save; away returns to the selected row. */
     private fun handleSideKeys(keyCode: Int, event: KeyEvent): Boolean {
         val list = binding.selectTimeZonesList
+        if (keyCode != KeyEvent.KEYCODE_DPAD_LEFT && keyCode != KeyEvent.KEYCODE_DPAD_RIGHT) return false
         val onSide = binding.selectTimeZonesSave.isFocused || binding.selectTimeZonesCancel.isFocused
-        val target = when {
-            keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && list.hasFocus() -> binding.selectTimeZonesSave
-            keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && onSide -> return true
-            keyCode == KeyEvent.KEYCODE_DPAD_LEFT && onSide -> null
-            else -> return false
-        }
-
+        val action = TimeZoneSideKeys.action(
+            left = keyCode == KeyEvent.KEYCODE_DPAD_LEFT,
+            rtl = binding.root.layoutDirection == View.LAYOUT_DIRECTION_RTL,
+            onList = list.hasFocus(),
+            onActions = onSide,
+        )
+        if (action == TimeZoneSideKeys.Action.PASS) return false
         if (event.action == KeyEvent.ACTION_DOWN) {
-            if (target != null) {
-                lastListPosition = list.focusedAdapterPosition().coerceAtLeast(0)
-                target.requestFocus()
-            } else {
-                list.focusItem(lastListPosition)
+            when (action) {
+                TimeZoneSideKeys.Action.GO_TO_SAVE -> {
+                    lastListPosition = list.focusedAdapterPosition().coerceAtLeast(0)
+                    binding.selectTimeZonesSave.requestFocus()
+                }
+                TimeZoneSideKeys.Action.RETURN_TO_ROW -> list.focusItem(lastListPosition)
+                else -> Unit
             }
         }
         return true
