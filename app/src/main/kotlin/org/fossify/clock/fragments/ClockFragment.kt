@@ -42,6 +42,7 @@ class ClockFragment : Fragment(), DpadScreen {
     private var passedSeconds = 0
     private var calendar = Calendar.getInstance()
     private val updateHandler = Handler(Looper.getMainLooper())
+    private val alarmSummaryRequests = AlarmSummaryRequests()
 
     private lateinit var binding: FragmentClockBinding
 
@@ -133,8 +134,15 @@ class ClockFragment : Fragment(), DpadScreen {
 
     fun updateAlarm() {
         val safeContext = context ?: return
+        val activeView = view ?: return
+        val screen = binding
+        if (activeView !== screen.root) return
+        val request = alarmSummaryRequests.begin()
         safeContext.getClosestEnabledAlarmString { nextAlarm ->
-            binding.apply {
+            if (view !== screen.root || !alarmSummaryRequests.isCurrent(request)) {
+                return@getClosestEnabledAlarmString
+            }
+            screen.apply {
                 clockAlarm.beVisibleIf(nextAlarm.isNotEmpty())
                 clockAlarm.text = nextAlarm
                 clockAlarm.colorCompoundDrawable(safeContext.getProperTextColor())

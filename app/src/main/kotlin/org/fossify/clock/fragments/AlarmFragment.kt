@@ -277,5 +277,6 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
     @Subscribe(threadMode = ThreadMode.MAIN)
     fun onMessageEvent(@Suppress("unused") event: AlarmEvent.Refresh) {
         setupAlarms()
+        (activity as? MainActivity)?.updateClockTabAlarm()
     }
 }
