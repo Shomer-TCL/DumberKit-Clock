@@ -13,6 +13,9 @@ interface DpadScreen {
      */
     fun focusFirst(): Boolean = false
 
+    /** Cancel incomplete presses before a screen, window or different-key transition. */
+    fun cancelDpadPress() = Unit
+
     /** Keys the screen handles itself before the focused view gets them; true if consumed. */
     fun onDpadKey(event: KeyEvent): Boolean = false
 }

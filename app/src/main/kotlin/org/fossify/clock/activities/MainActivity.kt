@@ -411,6 +411,7 @@ class MainActivity : SimpleActivity() {
     }
 
     private fun showHome() {
+        getCurrentScreen()?.cancelDpadPress()
         homeDigitPress.cancel()
         showingHome = true
         // invisible, not gone: the screens stay laid out, so one opens with its items already there (no flicker of
@@ -426,7 +427,10 @@ class MainActivity : SimpleActivity() {
     /** On the phone the window gets the focus only after the home list was shown: focus a row then. */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) homeDigitPress.cancel()
+        if (!hasFocus) {
+            getCurrentScreen()?.cancelDpadPress()
+            homeDigitPress.cancel()
+        }
         if (hasFocus && (currentFocus == null || currentFocus is NestedScrollView)) {
             if (showingHome) {
                 (lastHomeRow ?: binding.homeClock).requestFocusFromTouch()
@@ -437,6 +441,7 @@ class MainActivity : SimpleActivity() {
     }
 
     private fun showScreen(index: Int) {
+        getCurrentScreen()?.cancelDpadPress()
         homeDigitPress.cancel()
         showingHome = false
         binding.viewPager.beVisible()
@@ -518,7 +523,15 @@ class MainActivity : SimpleActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         interruptOkHoldForOtherKey(event)
         val freshDown = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
-        if (freshDown) homeDigitPress.cancel()
+        if (freshDown) {
+            homeDigitPress.cancel()
+            if (event.keyCode != KeyEvent.KEYCODE_DPAD_CENTER &&
+                event.keyCode != KeyEvent.KEYCODE_ENTER &&
+                event.keyCode != KeyEvent.KEYCODE_NUMPAD_ENTER
+            ) {
+                getCurrentScreen()?.cancelDpadPress()
+            }
+        }
         // act on key up: a popup, dialog or screen opened on key down would get the key up and stop reacting to keys
         val isKeyUp = event.action == KeyEvent.ACTION_UP && !event.isCanceled
         when (event.keyCode) {

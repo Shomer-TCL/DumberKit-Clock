@@ -18,6 +18,8 @@ import org.fossify.clock.R
 import org.fossify.clock.activities.SimpleActivity
 import org.fossify.clock.adapters.StopwatchAdapter
 import org.fossify.clock.databinding.FragmentStopwatchBinding
+import org.fossify.clock.dpad.OkPressKey
+import org.fossify.clock.dpad.StopwatchCenterPress
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.formatStopwatchTime
 import org.fossify.clock.helpers.SORT_BY_LAP
@@ -45,6 +47,8 @@ class StopwatchFragment : Fragment(), DpadScreen {
 
     private var stopwatchAdapter: StopwatchAdapter? = null
     private lateinit var binding: FragmentStopwatchBinding
+
+    private val centerPress = StopwatchCenterPress()
 
     private var latestLapTime: Long = 0L
     private var latestTotalTime: Long = 0L
@@ -122,6 +126,7 @@ class StopwatchFragment : Fragment(), DpadScreen {
     }
 
     override fun onPause() {
+        cancelDpadPress()
         super.onPause()
         Stopwatch.removeUpdateListener(updateListener)
     }
@@ -172,10 +177,23 @@ class StopwatchFragment : Fragment(), DpadScreen {
         )
     }
 
+    override fun cancelDpadPress() = centerPress.cancel()
+
     /** OK starts / pauses, left resets (stopped), right adds a lap (running), like the buttons below the time. */
     override fun onDpadKey(event: KeyEvent): Boolean {
         val action: (() -> Unit)? = when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> ::togglePlayPause
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                // An OK press can open the notification prompt. Let its own key-up finish before opening it.
+                val root = view?.takeIf { it.isShown && it.hasWindowFocus() }
+                val key = OkPressKey(event.keyCode, event.deviceId, event.downTime)
+                when {
+                    event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 ->
+                        centerPress.down(key, root, Stopwatch.state, event.isCanceled)
+                    event.action == KeyEvent.ACTION_UP &&
+                        centerPress.release(key, root, Stopwatch.state, event.isCanceled) -> togglePlayPause()
+                }
+                return true
+            }
             KeyEvent.KEYCODE_DPAD_LEFT -> if (Stopwatch.state == Stopwatch.State.PAUSED) ::resetStopwatch else null
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (Stopwatch.state == Stopwatch.State.RUNNING) ::addLap else null
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
