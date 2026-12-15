@@ -75,6 +75,7 @@ class SettingsActivity : SimpleActivity() {
     override val dpadRows = true
 
     private val binding: ActivitySettingsBinding by viewBinding(ActivitySettingsBinding::inflate)
+    private var exportPreflightRunning = false
     private val exportActivityResultLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument(EXPORT_BACKUP_MIME_TYPE)) { uri ->
             if (uri == null) return@registerForActivityResult
@@ -459,31 +460,48 @@ class SettingsActivity : SimpleActivity() {
         }
     }
 
+    private fun readBackupSnapshot(): AlarmTimerBackup? =
+        runCatching { AlarmTimerBackup(dbHelper.getAlarms(), timerDb.getTimers()) }.getOrNull()
+
     private fun exportData(outputUri: Uri) {
-        val snapshot = runCatching { AlarmTimerBackup(dbHelper.getAlarms(), timerDb.getTimers()) }.getOrNull()
+        val snapshot = readBackupSnapshot()
         if (snapshot == null) {
             toast(org.fossify.commons.R.string.exporting_failed)
             return
         }
-        val (alarms, timers) = snapshot
-        if (alarms.isEmpty() && timers.isEmpty()) {
-            toast(org.fossify.commons.R.string.no_entries_for_exporting)
-        } else {
-            ExportHelper(this).exportData(
-                backup = snapshot,
-                outputUri = outputUri,
-            ) {
-                toast(
-                    when (it) {
-                        ExportResult.EXPORT_OK -> org.fossify.commons.R.string.exporting_successful
-                        else -> org.fossify.commons.R.string.exporting_failed
-                    }
-                )
-            }
+        // The provider has already created the document. If rows disappeared while
+        // the picker was open, write a valid empty backup rather than leaving an empty file.
+        ExportHelper(this).exportData(backup = snapshot, outputUri = outputUri) {
+            toast(
+                when (it) {
+                    ExportResult.EXPORT_OK -> org.fossify.commons.R.string.exporting_successful
+                    else -> org.fossify.commons.R.string.exporting_failed
+                }
+            )
         }
     }
 
     private fun tryExportData() {
+        if (exportPreflightRunning) return
+        exportPreflightRunning = true
+        ensureBackgroundThread {
+            val snapshot = readBackupSnapshot()
+            runOnUiThread {
+                exportPreflightRunning = false
+                if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                    return@runOnUiThread
+                }
+                when {
+                    snapshot == null -> toast(org.fossify.commons.R.string.exporting_failed)
+                    snapshot.alarms.isEmpty() && snapshot.timers.isEmpty() ->
+                        toast(org.fossify.commons.R.string.no_entries_for_exporting)
+                    else -> launchExportDialog()
+                }
+            }
+        }
+    }
+
+    private fun launchExportDialog() {
         ExportDataDialog(this) { suggestedName ->
             try {
                 exportActivityResultLauncher.launch(suggestedName)

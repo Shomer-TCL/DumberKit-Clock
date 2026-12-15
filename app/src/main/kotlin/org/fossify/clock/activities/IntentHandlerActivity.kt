@@ -1,6 +1,5 @@
 package org.fossify.clock.activities
 
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.media.RingtoneManager
 import android.os.Bundle
@@ -46,14 +45,6 @@ import org.greenrobot.eventbus.EventBus
 
 class IntentHandlerActivity : SimpleActivity() {
     companion object {
-        @SuppressLint("InlinedApi")
-        val HANDLED_ACTIONS = listOf(
-            AlarmClock.ACTION_SET_ALARM,
-            AlarmClock.ACTION_SET_TIMER,
-            AlarmClock.ACTION_DISMISS_ALARM,
-            AlarmClock.ACTION_DISMISS_TIMER
-        )
-
         private const val URI_SCHEME = "id"
     }
 
