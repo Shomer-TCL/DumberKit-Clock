@@ -6,6 +6,8 @@ import android.view.WindowManager
 import android.view.animation.AnimationUtils
 import org.fossify.clock.R
 import org.fossify.clock.databinding.ActivityTimerFinishedBinding
+import org.fossify.clock.dpad.OkPress
+import org.fossify.clock.dpad.OkPressKey
 import org.fossify.commons.extensions.getFormattedDuration
 import org.fossify.clock.extensions.hideTimerNotification
 import org.fossify.clock.extensions.secondsToMillis
@@ -31,7 +33,8 @@ import org.greenrobot.eventbus.ThreadMode
  */
 class TimerFinishedActivity : SimpleActivity() {
     private val binding by viewBinding(ActivityTimerFinishedBinding::inflate)
-    private var timerId = INVALID_TIMER_ID
+    private val selection = TimerFinishedSelection()
+    private val actionPress = OkPress()
     private var timer: Timer? = null
     private var handled = false
     private var sawFinished = false
@@ -49,8 +52,12 @@ class TimerFinishedActivity : SimpleActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handled = false
         loadTimer()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) actionPress.cancel()
     }
 
     override fun onDestroy() {
@@ -72,15 +79,22 @@ class TimerFinishedActivity : SimpleActivity() {
     }
 
     private fun loadTimer() {
-        timerId = intent.getIntExtra(TIMER_ID, INVALID_TIMER_ID)
-        timerHelper.tryGetTimer(timerId) { timer ->
+        val request = selection.replace(intent.getIntExtra(TIMER_ID, INVALID_TIMER_ID))
+        actionPress.cancel()
+        timer = null
+        handled = false
+        sawFinished = false
+        binding.timerFinishedTime.text = ""
+        binding.timerFinishedLabel.text = getString(R.string.time_expired)
+        timerHelper.tryGetTimer(request.id) { timer ->
             runOnUiThread {
-                // the finished state may still be on its way to the database, only an idle timer is really over
+                if (!canApply(request)) return@runOnUiThread
+                // The finished state may still be on its way to the database; idle is really over.
                 if (timer == null || timer.state is TimerState.Idle) {
                     finishActivity()
                     return@runOnUiThread
                 }
-
+                if (timer.id != request.id) return@runOnUiThread
                 this.timer = timer
                 sawFinished = sawFinished || timer.state is TimerState.Finished
                 binding.timerFinishedTime.text = timer.seconds.getFormattedDuration()
@@ -89,29 +103,42 @@ class TimerFinishedActivity : SimpleActivity() {
         }
     }
 
-    /** Acted on key up, like the alarm screen. */
+    private fun canApply(request: TimerFinishedSelection.Request): Boolean =
+        !isDestroyed && !isFinishing && !handled && selection.isCurrent(request)
+
+    /** Act on the matching key-up for the timer that owned this physical press. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val restart = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> true
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
             KeyEvent.KEYCODE_BACK -> false
-            else -> return super.dispatchKeyEvent(event)
+            else -> {
+                if (event.action == KeyEvent.ACTION_DOWN) actionPress.cancel()
+                return super.dispatchKeyEvent(event)
+            }
         }
 
-        if (event.action == KeyEvent.ACTION_UP && !event.isCanceled && !handled) {
-            handled = true
-            val timer = timer
-            if (timer?.id == null) {
-                finishActivity()
-            } else if (restart) {
-                EventBus.getDefault().post(TimerEvent.Start(timer.id!!, timer.seconds.secondsToMillis))
-                hideTimerNotification(timer.id!!)
-                finishActivity()
-            } else {
-                EventBus.getDefault().post(TimerEvent.Reset(timer.id!!))
-                hideTimerNotification(timer.id!!)
-                finishActivity()
+        val request = selection.current?.takeIf { canApply(it) && hasWindowFocus() }
+        val pressBinding = selection.binding(timer?.id, event.keyCode == KeyEvent.KEYCODE_BACK)
+        val key = OkPressKey(event.keyCode, event.deviceId, event.downTime)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            actionPress.cancel()
+            if (request != null && pressBinding != null && !event.isCanceled) actionPress.begin(key, request, pressBinding)
+        } else if (event.action == KeyEvent.ACTION_UP && actionPress.release(key, request, pressBinding, event.isCanceled)) {
+            if (pressBinding == TimerFinishedSelection.Binding.CLOSE_ONLY) {
+                finishActivity() // Never issue a timer command until the current timer was ready on key-down.
+                return true
             }
+            val currentTimer = timer ?: return true
+            val currentId = currentTimer.id ?: return true
+            handled = true
+            if (restart) {
+                EventBus.getDefault().post(TimerEvent.Start(currentId, currentTimer.seconds.secondsToMillis))
+            } else {
+                EventBus.getDefault().post(TimerEvent.Reset(currentId))
+            }
+            hideTimerNotification(currentId)
+            finishActivity()
         }
         return true
     }
@@ -119,15 +146,15 @@ class TimerFinishedActivity : SimpleActivity() {
     /** Stopped some other way (the notification, the timer screen, auto silence): nothing left to show. */
     @Subscribe(threadMode = ThreadMode.MAIN)
     fun onMessageEvent(@Suppress("unused") event: TimerEvent.Refresh) {
-        if (handled || timerId == INVALID_TIMER_ID) {
-            return
-        }
-        timerHelper.tryGetTimer(timerId) { timer ->
+        val request = selection.current ?: return
+        if (request.id == INVALID_TIMER_ID || !canApply(request)) return
+        timerHelper.tryGetTimer(request.id) { timer ->
             runOnUiThread {
+                if (!canApply(request) || (timer != null && timer.id != request.id)) return@runOnUiThread
                 when {
                     timer == null || timer.state is TimerState.Idle || timer.state is TimerState.Paused -> finishActivity()
                     timer.state is TimerState.Finished -> sawFinished = true
-                    // started again elsewhere after it finished
+                    // Started again elsewhere after it finished.
                     sawFinished -> finishActivity()
                 }
             }
