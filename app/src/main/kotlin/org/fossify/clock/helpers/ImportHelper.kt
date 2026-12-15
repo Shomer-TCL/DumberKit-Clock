@@ -10,6 +10,7 @@ import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.AlarmTimerBackup
 import org.fossify.clock.models.Timer
 import org.fossify.clock.models.TimerState
+import org.fossify.commons.helpers.EVERY_DAY_BIT
 
 internal class ImportHelper(
     private val context: Context,
@@ -30,6 +31,7 @@ internal class ImportHelper(
             val existingAlarms = dbHelper.getAlarms()
             val existingTimers = timerDao.getTimers()
             val alarms = importBackupEntries(backup.alarms, existingAlarms, ::isAlarmAlreadyInserted) { alarm ->
+                if (!isRestorableAlarmTime(alarm.timeInMinutes, alarm.days)) return@importBackupEntries false
                 val id = dbHelper.insertAlarm(alarm)
                 if (id > 0 && alarm.isEnabled) {
                     // Use the real target row ID. Current scheduling permission/eligibility still applies.
@@ -37,8 +39,8 @@ internal class ImportHelper(
                 }
                 id > 0
             }
-            val timers = importBackupEntries(backup.timers, existingTimers, ::isTimerAlreadyInserted) { timer ->
-                timerDao.insertImportedTimer(restoredTimerConfiguration(timer)) > 0L
+            val timers = importBackupEntries(backup.timers, existingTimers, ::isRestoredTimerAlreadyPresent) { timer ->
+                timer.seconds > 0 && timerDao.insertImportedTimer(restoredTimerConfiguration(timer)) > 0L
             }
             (alarms + timers).outcome()
         } catch (_: Exception) {
@@ -62,22 +64,18 @@ internal class ImportHelper(
         return false
     }
 
-    private fun isTimerAlreadyInserted(timer: Timer, existingTimers: List<Timer>): Boolean {
-        for (existingTimer in existingTimers) {
-            if (timer.seconds == existingTimer.seconds &&
-                timer.vibrate == existingTimer.vibrate &&
-                timer.soundUri == existingTimer.soundUri &&
-                timer.soundTitle == existingTimer.soundTitle &&
-                timer.label == existingTimer.label &&
-                timer.createdAt == existingTimer.createdAt
-            ) {
-                return true
-            }
-        }
-        return false
-    }
 }
 
+/** Reject corrupt inputs before insert or scheduling; no existing row is rewritten. */
+internal fun isRestorableAlarmTime(minutes: Int, days: Int): Boolean =
+    minutes in 0 until (24 * 60) && (days == TODAY_BIT || days == TOMORROW_BIT || (days > 0 && days and EVERY_DAY_BIT == days))
+
+internal fun isRestoredTimerAlreadyPresent(timer: Timer, existing: List<Timer>): Boolean =
+    existing.any {
+        timer.seconds == it.seconds && timer.vibrate == it.vibrate &&
+            timer.soundUri == it.soundUri && timer.soundTitle == it.soundTitle &&
+            timer.label == it.label && timer.createdAt == it.createdAt && timer.oneShot == it.oneShot
+    }
 
 /** Backups can preserve a preset, but not an in-progress countdown tied to another app run. */
 internal fun restoredTimerConfiguration(timer: Timer): Timer =

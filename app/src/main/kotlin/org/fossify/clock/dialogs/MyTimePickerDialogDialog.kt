@@ -47,7 +47,7 @@ class MyTimePickerDialogDialog(
                     val keypad = binding.run {
                         KeypadNumberColumns(listOf(myTimePickerHours, myTimePickerMinutes, myTimePickerSeconds)) { saveRow }
                     }
-                    keypad.focusFirst()
+                    alertDialog.window?.decorView?.let(keypad::attachToWindow)
                     alertDialog.setOnKeyListener { _, keyCode, event -> keypad.onKey(alertDialog.currentFocus, keyCode, event) }
                 }
             }
