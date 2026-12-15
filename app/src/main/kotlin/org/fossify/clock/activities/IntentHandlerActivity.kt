@@ -281,7 +281,7 @@ class IntentHandlerActivity : SimpleActivity() {
             }
 
             if (alarms.count() == 1) {
-                alarmController.skipNextOccurrence(alarms.first().id)
+                alarmController.skipSelectedAlarm(alarms.first())
                 EventBus.getDefault().post(AlarmEvent.Refresh)
                 finish()
             } else if (alarms.count() > 1) {
@@ -291,7 +291,7 @@ class IntentHandlerActivity : SimpleActivity() {
                     titleResId = R.string.select_alarm_to_dismiss
                 ) {
                     if (it != null) {
-                        alarmController.skipNextOccurrence(it.id)
+                        alarmController.skipSelectedAlarm(it)
                     }
                     EventBus.getDefault().post(AlarmEvent.Refresh)
                     finish()

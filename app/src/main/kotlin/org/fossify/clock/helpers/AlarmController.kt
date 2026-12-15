@@ -68,10 +68,16 @@ class AlarmController(
      *
      * @param alarmId The ID of the upcoming alarm trigger to skip/cancel.
      */
-    fun skipNextOccurrence(alarmId: Int) {
+    fun skipNextOccurrence(alarmId: Int) = skipNextOccurrence(alarmId, expected = null)
+
+    /** A chooser decision belongs to the displayed alarm, not a newer edit of its row. */
+    internal fun skipSelectedAlarm(expected: Alarm) = skipNextOccurrence(expected.id, expected.copy())
+
+    private fun skipNextOccurrence(alarmId: Int, expected: Alarm?) {
         ensureBackgroundThread {
             val skipped = synchronized(upcomingAlarmLock) {
-                val alarm = db.getAlarmWithId(alarmId)?.takeIf { it.isEnabled } ?: return@synchronized false
+                val alarm = db.getAlarmWithId(alarmId)?.takeIf { canSkipAlarmRow(it, expected) }
+                    ?: return@synchronized false
                 val trigger = if (alarm.isRecurring()) {
                     context.snoozedAlarmTime(alarm, System.currentTimeMillis())
                         ?: context.registeredUpcomingAlarmTime(alarm)
@@ -308,3 +314,6 @@ class AlarmController(
         }
     }
 }
+
+internal fun canSkipAlarmRow(current: Alarm, expected: Alarm?): Boolean =
+    current.isEnabled && (expected == null || expected == current)

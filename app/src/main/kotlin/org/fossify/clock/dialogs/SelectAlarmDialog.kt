@@ -1,10 +1,12 @@
 package org.fossify.clock.dialogs
 
+import android.view.View
 import android.view.ViewGroup
 import android.widget.RadioGroup
-import androidx.appcompat.app.AlertDialog
 import org.fossify.clock.databinding.DialogSelectAlarmBinding
+import org.fossify.clock.R
 import org.fossify.clock.extensions.getFormattedTime
+import org.fossify.clock.extensions.getSelectedDaysString
 import org.fossify.clock.databinding.ItemRadioButtonBinding
 import org.fossify.clock.models.Alarm
 import org.fossify.commons.activities.BaseSimpleActivity
@@ -17,7 +19,7 @@ class SelectAlarmDialog(
     val onAlarmPicked: (alarm: Alarm?) -> Unit,
 ) {
     private val binding = DialogSelectAlarmBinding.inflate(activity.layoutInflater, null, false)
-    private var dialog: AlertDialog? = null
+    private val alarmByView = mutableMapOf<Int, Alarm>()
     private var delivered = false
 
     init {
@@ -28,9 +30,7 @@ class SelectAlarmDialog(
             .setPositiveButton(org.fossify.commons.R.string.ok) { _, _ -> dialogConfirmed() }
             .setNegativeButton(org.fossify.commons.R.string.cancel, null)
             .apply {
-                activity.setupDialogStuff(binding.root, this, titleResId) { alertDialog ->
-                    dialog = alertDialog
-                }
+                activity.setupDialogStuff(binding.root, this, titleResId) { }
             }
     }
 
@@ -41,9 +41,17 @@ class SelectAlarmDialog(
 
     private fun addAlarm(alarm: Alarm) {
         val radioButton = ItemRadioButtonBinding.inflate(activity.layoutInflater).root.apply {
-            text = alarm.label.ifBlank { activity.getFormattedTime(alarm.timeInMinutes * 60, false, false) }
+            val time = activity.getFormattedTime(alarm.timeInMinutes * 60, false, false)
+            val days = when {
+                alarm.isRecurring() -> activity.getSelectedDaysString(alarm.days)
+                alarm.isToday() -> activity.getString(org.fossify.commons.R.string.today)
+                alarm.isTomorrow() -> activity.getString(org.fossify.commons.R.string.tomorrow)
+                else -> activity.getString(R.string.dpad_repeat_once)
+            }
+            text = alarmChoiceText(alarm.label, time.toString(), days)
             isChecked = false
-            id = alarm.id
+            id = View.generateViewId()
+            alarmByView[id] = alarm.copy()
             setColors(activity.getProperTextColor(), activity.getProperPrimaryColor(), activity.getProperBackgroundColor())
         }
 
@@ -52,7 +60,7 @@ class SelectAlarmDialog(
 
     private fun dialogConfirmed() {
         val checkedId = binding.dialogSelectAlarmRadio.checkedRadioButtonId
-        report(alarms.firstOrNull { it.id == checkedId })
+        report(alarmByView[checkedId])
     }
     private fun report(alarm: Alarm?) {
         if (delivered) return
@@ -60,3 +68,6 @@ class SelectAlarmDialog(
         onAlarmPicked(alarm)
     }
 }
+
+internal fun alarmChoiceText(label: String, time: String, days: String): String =
+    listOf(label.trim(), time, days).filter { it.isNotBlank() }.joinToString("\n")

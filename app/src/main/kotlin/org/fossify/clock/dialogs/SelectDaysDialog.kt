@@ -8,6 +8,7 @@ import org.fossify.clock.R
 import org.fossify.clock.activities.SimpleActivity
 import org.fossify.clock.databinding.DialogSelectDaysBinding
 import org.fossify.clock.databinding.ItemDpadCheckRowBinding
+import org.fossify.clock.dpad.OkHold
 import org.fossify.clock.extensions.rotateWeekdays
 import org.fossify.clock.helpers.applyDpadFocusHighlight
 import org.fossify.commons.extensions.applyColorFilter
@@ -19,7 +20,7 @@ import org.fossify.commons.extensions.setupDialogStuff
 
 /**
  * The days an alarm repeats on, as a list of day names with checkboxes (from the first day of the week): OK toggles a
- * day, right jumps to Save (green check) or Cancel (red cross), left goes back. [days] is the alarm's day bit mask,
+ * day, toward the end side jumps to Save (green check) or Cancel (red cross); away goes back. [days] is the alarm's day bit mask,
  * 0 or less for a one-time alarm; the callback gets the new mask, 0 for "doesn't repeat".
  */
 class SelectDaysDialog(val activity: SimpleActivity, days: Int, val callback: (days: Int) -> Unit) {
@@ -27,6 +28,7 @@ class SelectDaysDialog(val activity: SimpleActivity, days: Int, val callback: (d
     private var selectedDays = days.coerceAtLeast(0)
     private var dialog: AlertDialog? = null
     private var lastRow: View? = null
+    private val okHold = OkHold()
 
     init {
         val dayNames = activity.resources.getStringArray(org.fossify.commons.R.array.week_days)
@@ -61,27 +63,40 @@ class SelectDaysDialog(val activity: SimpleActivity, days: Int, val callback: (d
             activity.setupDialogStuff(binding.root, this, titleId = R.string.dpad_repeat) { alertDialog ->
                 dialog = alertDialog
                 rows.first().post { rows.first().requestFocusFromTouch() }
-                alertDialog.setOnKeyListener { _, keyCode, event -> handleSideKeys(alertDialog.currentFocus, keyCode, event) }
+                alertDialog.window?.decorView?.viewTreeObserver?.apply {
+                    addOnGlobalFocusChangeListener { old, new -> if (old !== new) okHold.cancel() }
+                    addOnWindowFocusChangeListener { focused -> if (!focused) okHold.cancel() }
+                }
+                alertDialog.setOnKeyListener { _, keyCode, event ->
+                    okHold.interruptForOtherKey(event)
+                    val focused = alertDialog.currentFocus
+                    okHold.handle(event, focused) || handleSideKeys(focused, keyCode, event)
+                }
             }
         }
     }
 
-    /** Right from any day jumps to Save, left from Save / Cancel back to that day. */
+    /** Follow the mirrored action column and return only to a row in this checklist. */
     private fun handleSideKeys(focused: View?, keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode != KeyEvent.KEYCODE_DPAD_LEFT && keyCode != KeyEvent.KEYCODE_DPAD_RIGHT) return false
         val onSide = focused == binding.selectDaysSave || focused == binding.selectDaysCancel
-        val target = when {
-            keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && !onSide -> binding.selectDaysSave
-            keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> return true
-            keyCode == KeyEvent.KEYCODE_DPAD_LEFT && onSide -> lastRow
-            else -> return false
-        }
-
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            if (!onSide) {
-                lastRow = focused
+        val onList = focused != null && focused.parent === binding.selectDaysList
+        val action = TimeZoneSideKeys.action(
+            left = keyCode == KeyEvent.KEYCODE_DPAD_LEFT,
+            rtl = binding.root.layoutDirection == View.LAYOUT_DIRECTION_RTL,
+            onList = onList,
+            onActions = onSide,
+        )
+        if (event.action == KeyEvent.ACTION_DOWN && !event.isCanceled) {
+            when (action) {
+                TimeZoneSideKeys.Action.GO_TO_SAVE -> {
+                    lastRow = focused
+                    binding.selectDaysSave.requestFocus()
+                }
+                TimeZoneSideKeys.Action.RETURN_TO_ROW -> lastRow?.takeIf { it.isShown }?.requestFocus()
+                else -> Unit
             }
-            target?.requestFocus()
         }
-        return true
+        return action != TimeZoneSideKeys.Action.PASS
     }
 }
