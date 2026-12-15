@@ -15,10 +15,13 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.Fragment
 import org.fossify.clock.activities.SimpleActivity
+import org.fossify.clock.activities.MainActivity
+import android.view.KeyEvent
 import org.fossify.clock.adapters.TimeZonesAdapter
 import org.fossify.clock.databinding.FragmentClockBinding
 import org.fossify.clock.dialogs.AddTimeZonesDialog
 import org.fossify.clock.dialogs.EditTimeZoneDialog
+import org.fossify.clock.dialogs.TimeZoneFocusRequests
 import org.fossify.clock.extensions.colorCompoundDrawable
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.getAllTimeZonesModified
@@ -26,13 +29,14 @@ import org.fossify.clock.extensions.getClosestEnabledAlarmString
 import org.fossify.clock.helpers.FORMAT_12H_WITH_SECONDS
 import org.fossify.clock.helpers.FORMAT_24H_WITH_SECONDS
 import org.fossify.clock.helpers.WorldClockDisplaySnapshot
+import org.fossify.clock.helpers.selectedTimeZoneIds
+import org.fossify.clock.helpers.timeZoneOffsetLabel
 import org.fossify.clock.models.MyTimeZone
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.updateTextColors
 import java.util.TimeZone
-import java.util.Locale
 
 class ClockFragment : Fragment(), DpadScreen {
     private val ONE_SECOND = 1000L
@@ -40,6 +44,7 @@ class ClockFragment : Fragment(), DpadScreen {
     private var displayedMinute: WorldClockDisplaySnapshot.MinuteKey? = null
     private val updateHandler = Handler(Looper.getMainLooper())
     private val alarmSummaryRequests = AlarmSummaryRequests()
+    private val zoneFocus = TimeZoneFocusRequests()
 
     private lateinit var binding: FragmentClockBinding
 
@@ -62,8 +67,23 @@ class ClockFragment : Fragment(), DpadScreen {
     }
 
     override fun onPause() {
+        zoneFocus.cancel()
         super.onPause()
         updateHandler.removeCallbacksAndMessages(null)
+    }
+
+    override fun onDestroyView() {
+        zoneFocus.cancel()
+        alarmSummaryRequests.begin()
+        updateHandler.removeCallbacksAndMessages(null)
+        super.onDestroyView()
+    }
+
+    override fun cancelDpadPress() = zoneFocus.cancel()
+
+    override fun onDpadKey(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) zoneFocus.cancel()
+        return false
     }
 
     private fun setupDateTime() {
@@ -127,22 +147,17 @@ class ClockFragment : Fragment(), DpadScreen {
 
     private fun updateTimeZones() {
         val safeContext = activity as? SimpleActivity ?: return
-        val selectedTimeZones = safeContext.config.selectedTimeZones
-        binding.timeZonesList.beVisibleIf(selectedTimeZones.isNotEmpty())
-        if (selectedTimeZones.isEmpty()) {
+        val selected = selectedTimeZoneIds(safeContext.config.selectedTimeZones)
+        val timeZones = ArrayList(safeContext.getAllTimeZonesModified().filter { it.id in selected })
+        binding.timeZonesList.beVisibleIf(timeZones.isNotEmpty())
+        if (timeZones.isEmpty()) {
             (binding.timeZonesList.adapter as? TimeZonesAdapter)?.updateItems(arrayListOf())
             return
         }
-
-        val selectedTimeZoneIDs = selectedTimeZones.map { it.toInt() }
-        val timeZones = safeContext.getAllTimeZonesModified()
-            .filter { selectedTimeZoneIDs.contains(it.id) } as ArrayList<MyTimeZone>
         val currAdapter = binding.timeZonesList.adapter
         if (currAdapter == null) {
             TimeZonesAdapter(safeContext, timeZones, binding.timeZonesList) {
-                EditTimeZoneDialog(safeContext, it as MyTimeZone) {
-                    updateTimeZones()
-                }
+                renameZone((it as MyTimeZone).id)
             }.apply {
                 onHoldOk = ::showTimeZoneActions
                 this@ClockFragment.binding.timeZonesList.adapter = this
@@ -170,6 +185,14 @@ class ClockFragment : Fragment(), DpadScreen {
     }
 
     /** Holding OK on a time zone: rename it (like OK), delete it. */
+    private fun renameZone(id: Int) {
+        val activity = activity as? SimpleActivity ?: return
+        val screen = binding
+        val adapter = screen.timeZonesList.adapter as? TimeZonesAdapter ?: return
+        val selected = adapter.timeZones.firstOrNull { it.id == id } ?: return
+        EditTimeZoneDialog(activity, selected) { if (view === screen.root) updateTimeZones() }
+    }
+
     private fun showTimeZoneActions(itemView: View, timeZone: MyTimeZone) {
         val context = context ?: return
         context.dpadPopupMenu(itemView).apply {
@@ -177,7 +200,7 @@ class ClockFragment : Fragment(), DpadScreen {
             menu.add(0, 1, 1, org.fossify.commons.R.string.delete)
             setOnMenuItemClickListener {
                 if (it.itemId == 0) {
-                    itemView.performClick()
+                    renameZone(timeZone.id)
                 } else {
                     deleteTimeZone(timeZone)
                 }
@@ -189,14 +212,35 @@ class ClockFragment : Fragment(), DpadScreen {
 
     /** Deletes the time zone, the focus goes to the next one (or the "+" row when none is left). */
     private fun deleteTimeZone(timeZone: MyTimeZone) {
-        val adapter = binding.timeZonesList.adapter as? TimeZonesAdapter ?: return
-        val position = adapter.timeZones.indexOf(timeZone)
-        adapter.deleteTimeZone(timeZone)
-        if (adapter.timeZones.isEmpty()) {
-            binding.timeZonesAdd.root.requestFocus()
-        } else {
-            binding.timeZonesList.focusItem(position.coerceAtMost(adapter.timeZones.lastIndex))
+        val screen = binding
+        val adapter = screen.timeZonesList.adapter as? TimeZonesAdapter ?: return
+        val removed = adapter.deleteTimeZone(timeZone.id) ?: return
+        val next = adapter.timeZones.getOrNull(removed.coerceAtMost(adapter.timeZones.lastIndex))?.id
+        requestZoneFocus(screen, next)
+    }
+
+    private fun requestZoneFocus(screen: FragmentClockBinding, id: Int?) {
+        val ticket = zoneFocus.begin()
+        val list = screen.timeZonesList
+        fun owns(): Boolean = view === screen.root && zoneFocus.isCurrent(ticket) &&
+            (activity as? MainActivity)?.showingClock() == true
+        fun retry(remaining: Int) {
+            if (!owns()) return
+            if (!screen.root.hasWindowFocus()) {
+                if (remaining > 0) screen.root.postDelayed({ retry(remaining - 1) }, 40L)
+                return
+            }
+            if (id == null) screen.timeZonesAdd.root.requestFocusFromTouch()
+            else {
+                val adapter = list.adapter as? TimeZonesAdapter ?: return
+                val row = adapter.getItemKeyPosition(id)
+                if (row >= 0) list.focusItem(row) {
+                    owns() && screen.root.hasWindowFocus() && list.adapter === adapter &&
+                        adapter.getItemKeyPosition(id) == row
+                }
+            }
         }
+        screen.root.post { retry(7) }
     }
 
     fun addTimeZone() {
@@ -207,18 +251,13 @@ class ClockFragment : Fragment(), DpadScreen {
         val previous = (list.adapter as? TimeZonesAdapter)?.timeZones
             ?.getOrNull(list.focusedAdapterPosition())?.id
         AddTimeZonesDialog(safeContext) {
+            if (view !== screen.root) return@AddTimeZonesDialog
             updateTimeZones()
-            list.post {
-                if (view !== screen.root || !screen.root.isShown) return@post
-                val displayed = (list.adapter as? TimeZonesAdapter)?.timeZones.orEmpty()
-                when (val target = TimeZoneSaveFocus.choose(before, previous, displayed.map { it.id })) {
-                    TimeZoneSaveFocus.Target.AddRow -> screen.timeZonesAdd.root.requestFocusFromTouch()
-                    TimeZoneSaveFocus.Target.Keep -> Unit
-                    is TimeZoneSaveFocus.Target.Zone -> {
-                        val row = displayed.indexOfFirst { it.id == target.id }
-                        if (row >= 0) list.focusItem(row)
-                    }
-                }
+            val displayed = (list.adapter as? TimeZonesAdapter)?.timeZones.orEmpty()
+            when (val target = TimeZoneSaveFocus.choose(before, previous, displayed.map { it.id })) {
+                TimeZoneSaveFocus.Target.AddRow -> requestZoneFocus(screen, null)
+                TimeZoneSaveFocus.Target.Keep -> Unit
+                is TimeZoneSaveFocus.Target.Zone -> requestZoneFocus(screen, target.id)
             }
         }
     }
@@ -226,9 +265,6 @@ class ClockFragment : Fragment(), DpadScreen {
 
 /** Current UTC offset (including DST) and the city of the phone's time zone. */
 internal fun ownTimeZoneTitle(zone: TimeZone, atMillis: Long): String {
-    val offsetMinutes = zone.getOffset(atMillis) / 60_000
-    val sign = if (offsetMinutes < 0) "-" else "+"
-    val absoluteMinutes = kotlin.math.abs(offsetMinutes)
     val city = zone.id.substringAfterLast('/').replace('_', ' ')
-    return String.format(Locale.US, "GMT%s%02d:%02d %s", sign, absoluteMinutes / 60, absoluteMinutes % 60, city)
+    return "${timeZoneOffsetLabel(zone, atMillis)} $city"
 }

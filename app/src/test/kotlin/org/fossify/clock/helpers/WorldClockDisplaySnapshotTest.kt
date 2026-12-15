@@ -10,6 +10,22 @@ class WorldClockDisplaySnapshotTest {
     private val tokyo = TimeZone.getTimeZone("Asia/Tokyo")
     private val losAngeles = TimeZone.getTimeZone("America/Los_Angeles")
 
+    @Test fun displayDoesNotNarrowEpochToIntBeforeTakingWallTime() {
+        val after2038 = Instant.parse("2040-01-02T01:23:45Z").toEpochMilli()
+        val snapshot = WorldClockDisplaySnapshot(after2038, utc)
+        assertEquals(5025, snapshot.secondsOfDay(utc))
+        assertEquals(37425, snapshot.secondsOfDay(tokyo))
+        assertEquals(86399, WorldClockDisplaySnapshot(-500L, utc).secondsOfDay(utc))
+    }
+
+    @Test fun offsetLabelUsesCurrentDstAndQuarterHourOffsets() {
+        val winter = Instant.parse("2026-01-02T01:00:00Z").toEpochMilli()
+        val summer = Instant.parse("2026-07-02T01:00:00Z").toEpochMilli()
+        assertEquals("GMT-08:00", timeZoneOffsetLabel(losAngeles, winter))
+        assertEquals("GMT-07:00", timeZoneOffsetLabel(losAngeles, summer))
+        assertEquals("GMT+05:45", timeZoneOffsetLabel(TimeZone.getTimeZone("Asia/Kathmandu"), summer))
+    }
+
     @Test fun dateBadgeChangesWhenLocalZoneChangesAtTheSameInstant() {
         val at = Instant.parse("2026-07-02T00:30:00Z").toEpochMilli()
         val before = WorldClockDisplaySnapshot(at, tokyo)

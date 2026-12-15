@@ -128,13 +128,8 @@ val IMPORT_BACKUP_MIME_TYPES = buildList {
 fun getDefaultTimeZoneTitle(id: Int) = getAllTimeZones().firstOrNull { it.id == id }?.title ?: ""
 
 fun getPassedSeconds(): Int {
-    val calendar = Calendar.getInstance()
-    val isDaylightSavingActive = TimeZone.getDefault().inDaylightTime(Date())
-    var offset = calendar.timeZone.rawOffset
-    if (isDaylightSavingActive) {
-        offset += TimeZone.getDefault().dstSavings
-    }
-    return ((calendar.timeInMillis + offset) / 1000).toInt()
+    val zone = TimeZone.getDefault()
+    return WorldClockDisplaySnapshot(System.currentTimeMillis(), zone).secondsOfDay(zone)
 }
 
 fun formatTime(

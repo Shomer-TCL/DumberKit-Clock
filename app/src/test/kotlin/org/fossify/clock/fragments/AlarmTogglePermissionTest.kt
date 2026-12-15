@@ -4,6 +4,22 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AlarmTogglePermissionTest {
+    @Test fun oneTimeAlarmDayChangesOnlyInAnAcceptedDraft() {
+        val previous = org.fossify.clock.models.Alarm(7, 485, -2, false, false, "", "", "Order")
+        val enabled = alarmToggleDraft(previous, previous, true, 480)!!
+        assertEquals(-1, enabled.days)
+        assertEquals(true, enabled.isEnabled)
+        assertEquals(-2, previous.days)
+        assertEquals(-2, alarmToggleDraft(previous, previous, true, 490)?.days)
+    }
+
+    @Test fun aLaterEditOrMissingRowCannotBeOverwrittenByAnEarlierPermissionResult() {
+        val previous = org.fossify.clock.models.Alarm(7, 485, -2, false, false, "", "", "Order")
+        org.junit.Assert.assertNull(alarmToggleDraft(previous, previous.copy(label = "New"), true, 480))
+        org.junit.Assert.assertNull(alarmToggleDraft(previous, null, true, 480))
+        org.junit.Assert.assertNull(alarmToggleDraft(previous, previous, false, 480))
+    }
+
     @Test fun disablingNeverPromptsAndAppliesImmediately() {
         val events = mutableListOf<String>()
         dispatchAlarmToggle(

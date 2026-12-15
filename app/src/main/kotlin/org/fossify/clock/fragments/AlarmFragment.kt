@@ -26,10 +26,12 @@ import org.fossify.clock.extensions.dbHelper
 import org.fossify.clock.extensions.firstDayOrder
 import org.fossify.clock.extensions.handleFullScreenNotificationsPermission
 import org.fossify.clock.extensions.updateWidgets
+import org.fossify.clock.extensions.upcomingAlarmLock
 import org.fossify.clock.helpers.DEFAULT_ALARM_MINUTES
 import org.fossify.clock.helpers.SORT_BY_ALARM_TIME
 import org.fossify.clock.helpers.SORT_BY_DATE_AND_TIME
 import org.fossify.clock.helpers.getTomorrowBit
+import org.fossify.clock.helpers.getCurrentDayMinutes
 import org.fossify.clock.interfaces.ToggleAlarmInterface
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.AlarmEvent
@@ -53,6 +55,7 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
     private var focusGeneration = Any()
     private var alarms = ArrayList<Alarm>()
     private var currentEditAlarmDialog: EditAlarmDialog? = null
+    private val toggleRequests = mutableMapOf<Int, Any>()
 
     private lateinit var binding: FragmentAlarmBinding
 
@@ -103,12 +106,15 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
 
     override fun onDestroyView() {
         cancelDpadPress()
+        toggleRequests.clear()
+        currentEditAlarmDialog = null
         super.onDestroyView()
     }
 
     override fun cancelDpadPress() {
         focusFirstWhenLoaded = false
         focusGeneration = Any()
+        if (this::binding.isInitialized) (binding.alarmsList.adapter as? AlarmsAdapter)?.cancelTogglePress()
     }
 
     /** The first alarm (or the "+" row without alarms); opened before they're loaded, it waits for them. */
@@ -249,27 +255,40 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
         }
     }
 
-    override fun alarmToggled(id: Int, isEnabled: Boolean) {
+    override fun alarmToggled(expected: Alarm, isEnabled: Boolean) {
         val screenActivity = activity as? SimpleActivity ?: return
+        val screen = view ?: return
+        val owner = Any()
+        val id = expected.id
+        toggleRequests[id] = owner
+        fun claim(): Boolean {
+            if (view !== screen || activity !== screenActivity || toggleRequests[id] !== owner) return false
+            toggleRequests.remove(id)
+            return true
+        }
         dispatchAlarmToggle(
             enabling = isEnabled,
             requestPermission = { onResult -> screenActivity.handleFullScreenNotificationsPermission(onResult) },
             applyToggle = {
-                val currentContext = context ?: return@dispatchAlarmToggle
-                if (currentContext.dbHelper.updateAlarmEnabledState(id, isEnabled)) {
-                    val alarm = alarms.firstOrNull { it.id == id } ?: return@dispatchAlarmToggle
-                    alarm.isEnabled = isEnabled
-                    checkAlarmState(alarm)
-                    if (!alarm.isEnabled && alarm.oneShot) {
-                        currentContext.dbHelper.deleteAlarms(arrayListOf(alarm))
-                        setupAlarms()
+                if (!claim()) return@dispatchAlarmToggle
+                val changed = synchronized(upcomingAlarmLock) {
+                    val db = screenActivity.dbHelper
+                    val data = alarmToggleDraft(expected, db.getAlarmWithId(id), isEnabled, getCurrentDayMinutes())
+                        ?: return@synchronized null
+                    if (!db.updateAlarm(data)) return@synchronized null
+                    if (!data.isEnabled) {
+                        screenActivity.cancelAlarmClock(data)
+                        if (data.oneShot) db.deleteAlarms(arrayListOf(data))
                     }
-                } else {
-                    screenActivity.toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    data
                 }
-                currentContext.updateWidgets()
+                if (changed?.isEnabled == true) checkAlarmState(changed)
+                if (changed == null) screenActivity.toast(org.fossify.commons.R.string.unknown_error_occurred)
+                screenActivity.updateWidgets()
+                setupAlarms()
+                (activity as? MainActivity)?.updateClockTabAlarm()
             },
-            onDenied = ::setupAlarms,
+            onDenied = { if (claim()) setupAlarms() },
         )
     }
 

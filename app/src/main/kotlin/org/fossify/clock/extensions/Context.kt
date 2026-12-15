@@ -26,12 +26,13 @@ import org.fossify.clock.activities.SnoozeReminderActivity
 import org.fossify.clock.activities.SplashActivity
 import org.fossify.clock.databases.AppDatabase
 import org.fossify.clock.helpers.ALARM_ID
-import org.fossify.clock.helpers.timeZoneTitleOverride
+import org.fossify.clock.helpers.parseTimeZoneTitleOverrides
+import org.fossify.clock.helpers.zoneCityFromCatalog
+import org.fossify.clock.helpers.dayPeriodSuffixStart
 import org.fossify.clock.helpers.AlarmController
 import org.fossify.clock.helpers.AlarmRegistration
 import org.fossify.clock.helpers.Config
 import org.fossify.clock.helpers.DBHelper
-import org.fossify.clock.helpers.EDITED_TIME_ZONE_SEPARATOR
 import org.fossify.clock.helpers.FORMAT_12H
 import org.fossify.clock.helpers.FORMAT_24H
 import org.fossify.clock.helpers.MyAnalogueTimeWidgetProvider
@@ -116,29 +117,13 @@ fun Context.getFormattedDate(calendar: Calendar): String {
     return "$dayString, $dayOfMonth $monthString"
 }
 
-fun Context.getEditedTimeZonesMap(): HashMap<Int, String> {
-    val editedTimeZoneTitles = config.editedTimeZoneTitles
-    val editedTitlesMap = HashMap<Int, String>()
-    editedTimeZoneTitles.forEach {
-        val parts = it.split(EDITED_TIME_ZONE_SEPARATOR.toRegex(), 2)
-        timeZoneTitleOverride(parts[1])?.let { title ->
-            editedTitlesMap[parts[0].toInt()] = title
-        }
-    }
-    return editedTitlesMap
-}
+fun Context.getEditedTimeZonesMap(): HashMap<Int, String> = parseTimeZoneTitleOverrides(config.editedTimeZoneTitles)
 
 fun Context.getAllTimeZonesModified(): ArrayList<MyTimeZone> {
-    val timeZones = getAllTimeZones()
-    val editedTitlesMap = getEditedTimeZonesMap()
-    timeZones.forEach {
-        if (editedTitlesMap.keys.contains(it.id)) {
-            it.title = editedTitlesMap[it.id]!!
-        } else {
-            it.title = it.title.substring(it.title.indexOf(' ')).trim()
-        }
-    }
-    return timeZones
+    val edited = getEditedTimeZonesMap()
+    return ArrayList(getAllTimeZones().map { zone ->
+        zone.copy(title = edited[zone.id] ?: zoneCityFromCatalog(zone.title))
+    })
 }
 
 fun Context.getModifiedTimeZoneTitle(id: Int): String {
@@ -327,53 +312,22 @@ fun Context.getFormattedTime(
     makeAmPmSmaller: Boolean,
 ): SpannableString {
     val use24HourFormat = config.use24HourFormat
-    val hours = (passedSeconds / 3600) % 24
-    val minutes = (passedSeconds / 60) % 60
-    val seconds = passedSeconds % 60
+    val secondsOfDay = Math.floorMod(passedSeconds, 86_400)
+    val hours = secondsOfDay / 3600
+    val minutes = (secondsOfDay / 60) % 60
+    val seconds = secondsOfDay % 60
+    if (use24HourFormat) return SpannableString(formatTime(showSeconds, true, hours, minutes, seconds))
 
-    return if (use24HourFormat) {
-        val formattedTime = formatTime(
-            showSeconds = showSeconds,
-            use24HourFormat = true,
-            hours = hours,
-            minutes = minutes,
-            seconds = seconds
-        )
-        SpannableString(formattedTime)
-    } else {
-        val formattedTime = formatTo12HourFormat(
-            showSeconds = showSeconds,
-            hours = hours,
-            minutes = minutes,
-            seconds = seconds
-        )
-        val spannableTime = SpannableString(formattedTime)
-        val amPmMultiplier = if (makeAmPmSmaller) 0.4f else 1f
-        spannableTime.setSpan(
-            RelativeSizeSpan(amPmMultiplier),
-            spannableTime.length - 3,
-            spannableTime.length,
-            0
-        )
-        spannableTime
-    }
-}
-
-fun Context.formatTo12HourFormat(
-    showSeconds: Boolean,
-    hours: Int,
-    minutes: Int,
-    seconds: Int,
-): String {
-    val appendable = getString(
-        if (hours >= 12) {
-            org.fossify.commons.R.string.p_m
-        } else {
-            org.fossify.commons.R.string.a_m
-        }
+    val marker = getString(
+        if (hours >= 12) org.fossify.commons.R.string.p_m else org.fossify.commons.R.string.a_m
     )
-    val newHours = if (hours == 0 || hours == 12) 12 else hours % 12
-    return "${formatTime(showSeconds, false, newHours, minutes, seconds)} $appendable"
+    val hour = if (hours % 12 == 0) 12 else hours % 12
+    val formatted = "${formatTime(showSeconds, false, hour, minutes, seconds)} $marker"
+    return SpannableString(formatted).apply {
+        if (makeAmPmSmaller) dayPeriodSuffixStart(formatted, marker)?.let { start ->
+            setSpan(RelativeSizeSpan(0.4f), start, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
 }
 
 fun Context.getClosestEnabledAlarmString(callback: (result: String) -> Unit) {

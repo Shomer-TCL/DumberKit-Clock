@@ -287,6 +287,9 @@ class MainActivity : SimpleActivity() {
         }
     }
 
+    internal fun showingClock(): Boolean =
+        !showingHome && binding.viewPager.currentItem == TAB_CLOCK_INDEX
+
     internal fun showingStopwatch(): Boolean =
         !showingHome && binding.viewPager.currentItem == TAB_STOPWATCH_INDEX
 

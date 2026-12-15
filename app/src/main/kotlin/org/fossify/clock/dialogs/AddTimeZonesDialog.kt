@@ -14,6 +14,9 @@ import org.fossify.clock.helpers.applyDpadFocusHighlight
 import org.fossify.clock.helpers.focusItem
 import org.fossify.clock.helpers.focusedAdapterPosition
 import org.fossify.clock.helpers.getAllTimeZones
+import org.fossify.clock.helpers.selectedTimeZoneIds
+import org.fossify.clock.helpers.timeZoneOffsetLabel
+import org.fossify.clock.helpers.zoneCityFromCatalog
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.extensions.setupDialogStuff
@@ -22,11 +25,19 @@ import java.util.TimeZone
 class AddTimeZonesDialog(val activity: SimpleActivity, private val callback: () -> Unit) {
     private val binding = DialogSelectTimeZonesBinding.inflate(activity.layoutInflater)
     private val timeZones = getAllTimeZones()
+    private val dialogTime = System.currentTimeMillis()
+    private var committed = false
     private var dialog: AlertDialog? = null
     private var lastListPosition = 0
     private val focusRequests = TimeZoneFocusRequests()
 
     init {
+        timeZones.forEach { entry ->
+            val zone = TimeZone.getTimeZone(entry.zoneName)
+            if (zone.id != "GMT" || entry.zoneName == "GMT") {
+                entry.title = "${timeZoneOffsetLabel(zone, dialogTime)} ${zoneCityFromCatalog(entry.title)}"
+            }
+        }
         binding.selectTimeZonesList.adapter = SelectTimeZonesAdapter(activity, timeZones)
 
         // keypad phones: Save / Cancel are the green check and red cross on the right instead of buttons at the bottom
@@ -36,6 +47,11 @@ class AddTimeZonesDialog(val activity: SimpleActivity, private val callback: () 
             .apply {
                 activity.setupDialogStuff(binding.root, this) { alertDialog ->
                     dialog = alertDialog
+                    alertDialog.setOnDismissListener {
+                        focusRequests.cancel()
+                        dialog = null
+                        if (committed) callback()
+                    }
                     lastListPosition = getStartPosition()
                     val position = lastListPosition
                     val list = binding.selectTimeZonesList
@@ -63,15 +79,15 @@ class AddTimeZonesDialog(val activity: SimpleActivity, private val callback: () 
 
     /** The first picked time zone, or the phone's own one (or one with its offset), so the long list doesn't have to be walked from the top. */
     private fun getStartPosition(): Int {
-        val selected = activity.config.selectedTimeZones
-        val firstSelected = timeZones.indexOfFirst { selected.contains(it.id.toString()) }
+        val selected = selectedTimeZoneIds(activity.config.selectedTimeZones)
+        val firstSelected = timeZones.indexOfFirst { it.id in selected }
         if (firstSelected != -1) {
             return firstSelected
         }
 
         // the phone's zone itself (e.g. Europe/Bratislava) is often not in the list, then one with the same offset
         val ownZone = TimeZone.getDefault()
-        val now = System.currentTimeMillis()
+        val now = dialogTime
         val sameZone = timeZones.indexOfFirst { it.zoneName == ownZone.id }
         if (sameZone != -1) {
             return sameZone
@@ -88,8 +104,10 @@ class AddTimeZonesDialog(val activity: SimpleActivity, private val callback: () 
 
             selectTimeZonesSave.setOnClickListener {
                 focusRequests.cancel()
-                dialogConfirmed()
-                dialog?.dismiss()
+                if (dialog?.isShowing == true && !committed && dialogConfirmed()) {
+                    committed = true
+                    dialog?.dismiss()
+                }
             }
             selectTimeZonesCancel.setOnClickListener {
                 focusRequests.cancel()
@@ -127,10 +145,9 @@ class AddTimeZonesDialog(val activity: SimpleActivity, private val callback: () 
         return true
     }
 
-    private fun dialogConfirmed() {
-        val adapter = binding.selectTimeZonesList.adapter as? SelectTimeZonesAdapter
-        val selectedTimeZones = adapter?.selectedKeys?.map { it.toString() }?.toHashSet() ?: LinkedHashSet()
-        activity.config.selectedTimeZones = selectedTimeZones
-        callback()
+    private fun dialogConfirmed(): Boolean {
+        val adapter = binding.selectTimeZonesList.adapter as? SelectTimeZonesAdapter ?: return false
+        activity.config.selectedTimeZones = adapter.selectedKeys.mapTo(hashSetOf()) { it.toString() }
+        return true
     }
 }
