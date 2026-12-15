@@ -475,9 +475,9 @@ class SettingsActivity : SimpleActivity() {
     }
 
     private fun tryExportData() {
-        ExportDataDialog(this, config.lastDataExportPath) { file ->
+        ExportDataDialog(this) { suggestedName ->
             try {
-                exportActivityResultLauncher.launch(file.name)
+                exportActivityResultLauncher.launch(suggestedName)
             } catch (@Suppress("SwallowedException") _: ActivityNotFoundException) {
                 toast(
                     id = org.fossify.commons.R.string.system_service_disabled,
