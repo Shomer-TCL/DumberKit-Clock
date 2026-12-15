@@ -151,8 +151,7 @@ Requires Android 8.0 or newer.
 ./gradlew assembleFossRelease
 ```
 
-The release build is signed with the key from `keystore.properties` (see `keystore.properties_sample`), the APK ends up
-in `app/build/outputs/apk/foss/release/`.
+The APK ends up in `app/build/outputs/apk/foss/release/`. If release signing is not configured, the APK is unsigned.
 
 See [alarm device checks](docs/alarm-device-checks.md) for the deferred keypad and permission checks to run before release.
 

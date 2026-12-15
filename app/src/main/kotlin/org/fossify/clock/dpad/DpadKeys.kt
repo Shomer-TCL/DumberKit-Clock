@@ -96,26 +96,24 @@ fun ViewGroup.pageStep(event: KeyEvent): Boolean {
     val direction = if (up) View.FOCUS_UP else View.FOCUS_DOWN
     val focused = findFocus()?.takeIf { it !== this }
     val next = FocusFinder.getInstance().findNextFocus(this, focused, direction)?.takeIf { it !== this }
-    if (next != null && gapTo(next, up) <= step) {
-        next.requestFocus(direction)
-        return true
-    }
-
-    val before = scrollY
-    scrollBy(0, if (up) -step else step)
-    if (scrollY == before) {
-        return false
-    }
-
-    if (focused != null && (gapTo(focused, true) >= 0 || gapTo(focused, false) >= 0)) {
-        // a focusable page takes the focus itself; a page that isn't hands it to a row on screen
-        if (!requestFocus(direction)) {
-            FocusFinder.getInstance().findNextFocus(this, null, if (up) View.FOCUS_DOWN else View.FOCUS_UP)
-                ?.takeIf { gapTo(it, true) < 0 && gapTo(it, false) < 0 }
-                ?.requestFocus()
+    return pageStepOutcome(
+        requestNearbyFocus = { next != null && gapTo(next, up) <= step && next.requestFocus(direction) },
+        scrollOneStep = {
+            val before = scrollY
+            scrollBy(0, if (up) -step else step)
+            scrollY != before
+        },
+        recoverFocus = {
+            if (focused != null && (gapTo(focused, true) >= 0 || gapTo(focused, false) >= 0)) {
+                // a focusable page takes the focus itself; a page that isn't hands it to a row on screen
+                if (!requestFocus(direction)) {
+                    FocusFinder.getInstance().findNextFocus(this, null, if (up) View.FOCUS_DOWN else View.FOCUS_UP)
+                        ?.takeIf { gapTo(it, true) < 0 && gapTo(it, false) < 0 }
+                        ?.requestFocus()
+                }
+            }
         }
-    }
-    return true
+    )
 }
 
 /** How far [view] lies outside the visible part of this page, above it ([above]) or below it; <= 0 when it reaches in. */
