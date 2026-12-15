@@ -87,7 +87,8 @@ fun RecyclerView.focusedAdapterPosition(): Int {
  * Focuses [position] (or the first visible item), scrolling to it and waiting for it to be laid out if needed.
  * Returns false if the list is empty.
  */
-fun RecyclerView.focusItem(position: Int = RecyclerView.NO_POSITION): Boolean {
+fun RecyclerView.focusItem(position: Int = RecyclerView.NO_POSITION, canFocus: () -> Boolean = { true }): Boolean {
+    if (!canFocus()) return false
     val count = adapter?.itemCount ?: 0
     if (count == 0 || visibility != View.VISIBLE) {
         return false
@@ -104,6 +105,7 @@ fun RecyclerView.focusItem(position: Int = RecyclerView.NO_POSITION): Boolean {
     }
 
     fun tryFocus(attemptsLeft: Int) {
+        if (!canFocus()) return
         val holder = findViewHolderForAdapterPosition(target)
         when {
             // requestFocusFromTouch also leaves touch mode, list items can't take focus in it

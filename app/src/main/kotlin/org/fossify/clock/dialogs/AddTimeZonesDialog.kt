@@ -24,6 +24,7 @@ class AddTimeZonesDialog(val activity: SimpleActivity, private val callback: () 
     private val timeZones = getAllTimeZones()
     private var dialog: AlertDialog? = null
     private var lastListPosition = 0
+    private val focusRequests = TimeZoneFocusRequests()
 
     init {
         binding.selectTimeZonesList.adapter = SelectTimeZonesAdapter(activity, timeZones)
@@ -36,16 +37,29 @@ class AddTimeZonesDialog(val activity: SimpleActivity, private val callback: () 
                 activity.setupDialogStuff(binding.root, this) { alertDialog ->
                     dialog = alertDialog
                     lastListPosition = getStartPosition()
-                    binding.selectTimeZonesList.post {
-                        // the start row a third down the list rather than at its very bottom
-                        val list = binding.selectTimeZonesList
-                        (list.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(lastListPosition, list.height / 3)
-                        list.post { list.focusItem(lastListPosition) }
+                    val position = lastListPosition
+                    val list = binding.selectTimeZonesList
+                    val owner = focusRequests.begin()
+                    list.post {
+                        if (!canApplyFocus(alertDialog, owner)) return@post
+                        // Place the start row a third down, then wait for its holder.
+                        (list.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(position, list.height / 3)
+                        list.post {
+                            list.focusItem(position) { canApplyFocus(alertDialog, owner) }
+                        }
                     }
-                    alertDialog.setOnKeyListener { _, keyCode, event -> handleSideKeys(keyCode, event) }
+                    alertDialog.setOnKeyListener { _, keyCode, event ->
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && !event.isCanceled) {
+                            focusRequests.cancel()
+                        }
+                        handleSideKeys(keyCode, event)
+                    }
                 }
             }
     }
+
+    private fun canApplyFocus(ownerDialog: AlertDialog, request: TimeZoneFocusRequests.Request): Boolean =
+        dialog === ownerDialog && ownerDialog.isShowing && focusRequests.isCurrent(request)
 
     /** The first picked time zone, or the phone's own one (or one with its offset), so the long list doesn't have to be walked from the top. */
     private fun getStartPosition(): Int {
@@ -73,10 +87,14 @@ class AddTimeZonesDialog(val activity: SimpleActivity, private val callback: () 
             listOf(selectTimeZonesSave, selectTimeZonesCancel).forEach { it.applyDpadFocusHighlight() }
 
             selectTimeZonesSave.setOnClickListener {
+                focusRequests.cancel()
                 dialogConfirmed()
                 dialog?.dismiss()
             }
-            selectTimeZonesCancel.setOnClickListener { dialog?.dismiss() }
+            selectTimeZonesCancel.setOnClickListener {
+                focusRequests.cancel()
+                dialog?.dismiss()
+            }
         }
     }
 
@@ -92,13 +110,17 @@ class AddTimeZonesDialog(val activity: SimpleActivity, private val callback: () 
             onActions = onSide,
         )
         if (action == TimeZoneSideKeys.Action.PASS) return false
-        if (event.action == KeyEvent.ACTION_DOWN) {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && !event.isCanceled) {
             when (action) {
                 TimeZoneSideKeys.Action.GO_TO_SAVE -> {
                     lastListPosition = list.focusedAdapterPosition().coerceAtLeast(0)
                     binding.selectTimeZonesSave.requestFocus()
                 }
-                TimeZoneSideKeys.Action.RETURN_TO_ROW -> list.focusItem(lastListPosition)
+                TimeZoneSideKeys.Action.RETURN_TO_ROW -> {
+                    val ownerDialog = dialog ?: return true
+                    val request = focusRequests.begin()
+                    list.focusItem(lastListPosition) { canApplyFocus(ownerDialog, request) }
+                }
                 else -> Unit
             }
         }
