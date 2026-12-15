@@ -12,6 +12,8 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import org.fossify.clock.R
 import org.fossify.clock.extensions.getFormattedDuration
 import org.fossify.clock.extensions.getOpenStopwatchTabIntent
@@ -29,6 +31,8 @@ class StopwatchService : Service() {
     private val bus = EventBus.getDefault()
     private lateinit var notificationBuilder: NotificationCompat.Builder
     private var isStopping = false
+    private var currentStartId = 0
+    private var lastUpdateTime: Long? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -43,12 +47,17 @@ class StopwatchService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        currentStartId = startId
         isStopping = false
+        lastUpdateTime = null
         startForeground(
             STOPWATCH_RUNNING_NOTIFICATION_ID,
             notificationBuilder.build()
         )
-        Stopwatch.addUpdateListener(updateListener)
+        if (shouldKeepStopwatchService(
+                Stopwatch.state, ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            )
+        ) Stopwatch.addUpdateListener(updateListener) else stopForegroundService()
         return START_NOT_STICKY
     }
 
@@ -97,31 +106,36 @@ class StopwatchService : Service() {
 
     private val updateListener = object : UpdateListener {
         private val MIN_NOTIFICATION_UPDATE_INTERVAL = 500L
-        private var lastUpdateTime: Long? = null
         override fun onUpdate(totalTime: Long, lapTime: Long, useLongerMSFormat: Boolean) {
             val now = SystemClock.elapsedRealtime()
             val last = lastUpdateTime
-            if (!isStopping && (last == null || now - last > MIN_NOTIFICATION_UPDATE_INTERVAL)) {
+            if (!isStopping && Stopwatch.state == State.RUNNING && (last == null || now - last > MIN_NOTIFICATION_UPDATE_INTERVAL)) {
                 lastUpdateTime = now
                 updateNotification(totalTime)
             }
         }
 
         override fun onStateChanged(state: State) {
-            if (state == State.STOPPED) {
+            if (state != State.RUNNING) {
                 stopForegroundService()
             }
         }
     }
 
     private fun stopForegroundService() {
+        isStopping = true
+        Stopwatch.removeUpdateListener(updateListener)
         ServiceCompat.stopForeground(this@StopwatchService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        stopSelfResult(currentStartId)
     }
 }
 
 fun startStopwatchService(context: Context) {
     Handler(Looper.getMainLooper()).post {
+        if (!shouldKeepStopwatchService(
+                Stopwatch.state, ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            )
+        ) return@post
         try {
             ContextCompat.startForegroundService(
                 context,
@@ -132,5 +146,8 @@ fun startStopwatchService(context: Context) {
         }
     }
 }
+
+internal fun shouldKeepStopwatchService(state: State, appVisible: Boolean): Boolean =
+    state == State.RUNNING && !appVisible
 
 object StopwatchStopService

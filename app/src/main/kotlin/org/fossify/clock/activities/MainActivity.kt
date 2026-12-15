@@ -287,6 +287,9 @@ class MainActivity : SimpleActivity() {
         }
     }
 
+    internal fun showingStopwatch(): Boolean =
+        !showingHome && binding.viewPager.currentItem == TAB_STOPWATCH_INDEX
+
     fun updateClockTabAlarm() {
         getViewPagerAdapter()?.updateClockTabAlarm()
     }

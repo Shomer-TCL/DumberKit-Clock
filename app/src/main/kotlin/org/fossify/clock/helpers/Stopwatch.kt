@@ -24,7 +24,8 @@ object Stopwatch {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var updateJob: Job? = null
 
-    val laps = ArrayList<Lap>()
+    private val recordedLaps = ArrayList<Lap>()
+    val laps: List<Lap> get() = recordedLaps
     var state = State.STOPPED
         private set(value) {
             field = value
@@ -43,27 +44,27 @@ object Stopwatch {
 
     fun reset() {
         cancelUpdateJob()
-        state = State.STOPPED
         accumulatedTime = 0L
         lapStartTime = 0L
         accumulatedLapTime = 0L
         currentLap = 1
-        laps.clear()
+        recordedLaps.clear()
+        state = State.STOPPED
         notifyListeners(totalTime = 0, lapTime = 0, useLongerMSFormat = false)
     }
 
     fun toggle() {
         val now = SystemClock.elapsedRealtime()
         if (state != State.RUNNING) {
-            state = State.RUNNING
             startTime = now
             lapStartTime = now
+            state = State.RUNNING
             startUpdateJob()
         } else {
-            state = State.PAUSED
             cancelUpdateJob()
             accumulatedTime += now - startTime
             accumulatedLapTime += now - lapStartTime
+            state = State.PAUSED
             notifyListeners(
                 totalTime = accumulatedTime,
                 lapTime = accumulatedLapTime,
@@ -80,7 +81,7 @@ object Stopwatch {
         val totalDuration = accumulatedTime + (now - startTime)
 
         val lap = Lap(id = currentLap++, lapTime = lapDuration, totalTime = totalDuration)
-        laps.add(0, lap)
+        recordedLaps.add(0, lap)
         lapStartTime = now
         accumulatedLapTime = 0L
     }

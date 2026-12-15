@@ -292,9 +292,7 @@ class App : FossifyApp(), LifecycleObserver {
                 restoreTimers(timers, requestedAt)
             }
         }
-        if (Stopwatch.state == State.RUNNING) {
-            EventBus.getDefault().post(StopwatchStopService)
-        }
+        EventBus.getDefault().post(StopwatchStopService)
     }
 
     private fun restoreTimers(timers: List<Timer>, requestedAt: Long) {
