@@ -266,7 +266,9 @@ class App : FossifyApp(), LifecycleObserver {
     private fun onAppBackgrounded() {
         timerHelper.getTimers { timers ->
             if (timers.any { it.state is TimerState.Running }) {
-                startTimerService(this)
+                startTimerService(this) {
+                    !ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                }
             }
         }
         if (Stopwatch.state == State.RUNNING) {
@@ -318,7 +320,7 @@ class App : FossifyApp(), LifecycleObserver {
 
             override fun onFinish() {
                 EventBus.getDefault().post(TimerEvent.Finish(event.timerId, event.duration))
-                EventBus.getDefault().post(TimerStopService)
+                // The committed timer-state refresh decides whether any other timer is still running.
             }
         }.start()
         countDownTimers[event.timerId] = countDownTimer

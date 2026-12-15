@@ -14,6 +14,8 @@ import android.view.WindowManager
 import android.view.animation.AnimationUtils
 import org.fossify.clock.R
 import org.fossify.clock.databinding.ActivityAlarmBinding
+import org.fossify.clock.dpad.OkPressKey
+import org.fossify.clock.dpad.ReleaseAction
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.dbHelper
@@ -49,6 +51,7 @@ class AlarmActivity : SimpleActivity() {
     private val swipeGuideFadeHandler = Handler(Looper.getMainLooper())
     private var alarm: Alarm? = null
     private var didVibrate = false
+    private val alarmKeyPress = ReleaseAction()
     private var dragDownX = 0f
 
     private val binding by viewBinding(ActivityAlarmBinding::inflate)
@@ -103,18 +106,33 @@ class AlarmActivity : SimpleActivity() {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
             KeyEvent.KEYCODE_BACK -> true
             KeyEvent.KEYCODE_DPAD_RIGHT -> false
-            else -> return super.dispatchKeyEvent(event)
+            else -> {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) alarmKeyPress.cancel()
+                return super.dispatchKeyEvent(event)
+            }
         }
 
-        if (event.action == KeyEvent.ACTION_UP && !event.isCanceled && !didVibrate) {
-            didVibrate = true
-            if (snooze) {
-                snoozeAlarm()
-            } else {
-                dismissAlarmAndFinish()
+        val owner = alarm?.takeUnless { didVibrate || isFinishing }
+        val key = OkPressKey(event.keyCode, event.deviceId, event.downTime)
+        val focused = hasWindowFocus()
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> alarmKeyPress.down(key, owner, focused, event.isCanceled, event.repeatCount != 0)
+            KeyEvent.ACTION_UP -> if (alarmKeyPress.up(key, owner, focused, event.isCanceled)) {
+                didVibrate = true
+                if (snooze) snoozeAlarm() else dismissAlarmAndFinish()
             }
         }
         return true
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (!hasFocus) alarmKeyPress.cancel()
+        super.onWindowFocusChanged(hasFocus)
+    }
+
+    override fun onPause() {
+        alarmKeyPress.cancel()
+        super.onPause()
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -142,6 +160,7 @@ class AlarmActivity : SimpleActivity() {
         binding.reminderDraggable.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    alarmKeyPress.cancel()
                     dragDownX = event.x
                     binding.reminderDraggableBackground.animate().alpha(0f)
                 }
@@ -189,11 +208,13 @@ class AlarmActivity : SimpleActivity() {
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
+        alarmKeyPress.cancel()
         super.onConfigurationChanged(newConfig)
         setupAlarmButtons()
     }
 
     override fun onNewIntent(intent: Intent) {
+        alarmKeyPress.cancel()
         super.onNewIntent(intent)
         when (intent.action) {
             AlarmClock.ACTION_DISMISS_ALARM -> dismissAlarmAndFinish()

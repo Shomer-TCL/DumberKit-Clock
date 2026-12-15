@@ -11,6 +11,8 @@ import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import org.fossify.clock.R
 import org.fossify.clock.extensions.getFormattedDuration
 import org.fossify.clock.extensions.getOpenTimerTabIntent
@@ -27,7 +29,9 @@ import org.greenrobot.eventbus.ThreadMode
 
 class TimerService : Service() {
     private val bus = EventBus.getDefault()
-    private var isStopping = false
+    private val updates = TimerNotificationRequests()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var currentStartId = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -38,8 +42,8 @@ class TimerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        isStopping = false
-        updateNotification()
+        currentStartId = startId
+        updates.start()
         startForeground(
             TIMER_RUNNING_NOTIFICATION_ID,
             notification(
@@ -48,45 +52,42 @@ class TimerService : Service() {
                 firstRunningTimerId = INVALID_TIMER_ID
             )
         )
+        if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            stopService()
+        } else {
+            updateNotification()
+        }
         return START_NOT_STICKY
     }
 
     private fun updateNotification() {
+        val request = updates.begin() ?: return
         timerHelper.getTimers { timers ->
-            val runningTimers = timers.filter { it.state is TimerState.Running }
-            if (runningTimers.isNotEmpty()) {
-                val firstTimer = runningTimers.first()
-                val formattedDuration =
-                    (firstTimer.state as TimerState.Running).tick.getFormattedDuration()
-                val contextText = when {
-                    firstTimer.label.isNotEmpty() -> getString(
-                        R.string.timer_single_notification_label_msg,
-                        firstTimer.label
-                    )
-
-                    else -> resources.getQuantityString(
-                        R.plurals.timer_notification_msg,
-                        runningTimers.size,
-                        runningTimers.size
-                    )
+            val running = timers.filter { it.state is TimerState.Running }
+            mainHandler.post {
+                if (!updates.isCurrent(request)) return@post
+                val firstTimer = running.firstOrNull()
+                val firstTimerId = firstTimer?.id
+                val firstState = firstTimer?.state as? TimerState.Running
+                if (firstTimer == null || firstTimerId == null || firstState == null) {
+                    stopService()
+                    return@post
                 }
 
-                Handler(Looper.getMainLooper()).post {
-                    try {
-                        startForeground(
-                            TIMER_RUNNING_NOTIFICATION_ID,
-                            notification(
-                                title = formattedDuration,
-                                contentText = contextText,
-                                firstRunningTimerId = firstTimer.id!!
-                            )
-                        )
-                    } catch (e: Exception) {
-                        showErrorToast(e)
-                    }
+                val title = firstState.tick.getFormattedDuration()
+                val contextText = if (firstTimer.label.isNotEmpty()) {
+                    getString(R.string.timer_single_notification_label_msg, firstTimer.label)
+                } else {
+                    resources.getQuantityString(R.plurals.timer_notification_msg, running.size, running.size)
                 }
-            } else {
-                stopService()
+                try {
+                    startForeground(
+                        TIMER_RUNNING_NOTIFICATION_ID,
+                        notification(title, contextText, firstTimerId)
+                    )
+                } catch (e: Exception) {
+                    showErrorToast(e)
+                }
             }
         }
     }
@@ -98,19 +99,20 @@ class TimerService : Service() {
 
     @Subscribe(threadMode = ThreadMode.MAIN)
     fun onMessageEvent(event: TimerEvent.Refresh) {
-        if (!isStopping) {
-            updateNotification()
-        }
+        updateNotification()
     }
 
     private fun stopService() {
-        isStopping = true
+        updates.stop()
         stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelfResult(currentStartId)
     }
 
     override fun onDestroy() {
-        super.onDestroy()
+        updates.stop()
+        mainHandler.removeCallbacksAndMessages(null)
         bus.unregister(this)
+        super.onDestroy()
     }
 
     private fun notification(
@@ -146,8 +148,9 @@ class TimerService : Service() {
     }
 }
 
-fun startTimerService(context: Context) {
+fun startTimerService(context: Context, stillNeeded: () -> Boolean) {
     Handler(Looper.getMainLooper()).post {
+        if (!stillNeeded()) return@post
         try {
             ContextCompat.startForegroundService(context, Intent(context, TimerService::class.java))
         } catch (e: Exception) {

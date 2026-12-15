@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -96,10 +97,12 @@ class StopwatchService : Service() {
 
     private val updateListener = object : UpdateListener {
         private val MIN_NOTIFICATION_UPDATE_INTERVAL = 500L
-        private var lastUpdateTime = 0L
+        private var lastUpdateTime: Long? = null
         override fun onUpdate(totalTime: Long, lapTime: Long, useLongerMSFormat: Boolean) {
-            if (!isStopping && shouldNotificationBeUpdated()) {
-                lastUpdateTime = System.currentTimeMillis()
+            val now = SystemClock.elapsedRealtime()
+            val last = lastUpdateTime
+            if (!isStopping && (last == null || now - last > MIN_NOTIFICATION_UPDATE_INTERVAL)) {
+                lastUpdateTime = now
                 updateNotification(totalTime)
             }
         }
@@ -108,10 +111,6 @@ class StopwatchService : Service() {
             if (state == State.STOPPED) {
                 stopForegroundService()
             }
-        }
-
-        private fun shouldNotificationBeUpdated(): Boolean {
-            return (System.currentTimeMillis() - lastUpdateTime) > MIN_NOTIFICATION_UPDATE_INTERVAL
         }
     }
 

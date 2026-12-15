@@ -49,6 +49,8 @@ import org.greenrobot.eventbus.ThreadMode
 class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
     private var wereAlarmsLoaded = false
     private var focusFirstWhenLoaded = false
+    private val listRequests = AlarmSummaryRequests()
+    private var focusGeneration = Any()
     private var alarms = ArrayList<Alarm>()
     private var currentEditAlarmDialog: EditAlarmDialog? = null
 
@@ -59,6 +61,7 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
         container: ViewGroup?,
         savedInstanceState: Bundle?,
     ): View {
+        wereAlarmsLoaded = false
         binding = FragmentAlarmBinding.inflate(inflater, container, false)
         return binding.root
     }
@@ -98,6 +101,16 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
         setupAlarms()
     }
 
+    override fun onDestroyView() {
+        cancelDpadPress()
+        super.onDestroyView()
+    }
+
+    override fun cancelDpadPress() {
+        focusFirstWhenLoaded = false
+        focusGeneration = Any()
+    }
+
     /** The first alarm (or the "+" row without alarms); opened before they're loaded, it waits for them. */
     override fun focusFirst(): Boolean {
         if (!wereAlarmsLoaded || view == null) {
@@ -105,12 +118,18 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
             return true
         }
 
-        binding.alarmFragment.scrollTo(0, 0)
-        if (alarms.isEmpty() || !binding.alarmsList.focusItem(0)) {
-            binding.alarmsAdd.root.requestFocus()
+        val screen = binding
+        val ticket = focusGeneration
+        if (!ownsFocusRequest(screen, ticket)) return false
+        screen.alarmFragment.scrollTo(0, 0)
+        if (alarms.isEmpty() || !screen.alarmsList.focusItem(0) { ownsFocusRequest(screen, ticket) }) {
+            screen.alarmsAdd.root.requestFocus()
         }
         return true
     }
+
+    private fun ownsFocusRequest(screen: FragmentAlarmBinding, ticket: Any): Boolean =
+        view === screen.root && screen.root.isShown && focusGeneration === ticket
 
     /** Delete for the focused alarm (OK opens it, left / right switch it), then add and sort. */
     override fun getDpadMenuItems(): List<Pair<Int, () -> Unit>> {
@@ -181,7 +200,11 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
     }
 
     private fun setupAlarms() {
+        if (!this::binding.isInitialized || view !== binding.root) return
+        val screen = binding
+        val load = listRequests.begin()
         getSortedAlarms { sortedAlarms ->
+            if (view !== screen.root || !listRequests.isCurrent(load)) return@getSortedAlarms
             val oldAlarms = alarms
             alarms = sortedAlarms
             val safeActivity = activity as? SimpleActivity ?: return@getSortedAlarms
@@ -212,7 +235,14 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
                 }
                 val newPosition = alarms.indexOfFirst { it.id == focusedAlarmId }
                 if (newPosition != -1) {
-                    binding.alarmsList.post { binding.alarmsList.focusItem(newPosition) }
+                    val ticket = focusGeneration
+                    screen.alarmsList.post {
+                        screen.alarmsList.focusItem(newPosition) {
+                            ownsFocusRequest(screen, ticket) && listRequests.isCurrent(load) &&
+                                alarms.getOrNull(newPosition)?.id == focusedAlarmId &&
+                                screen.root.hasWindowFocus()
+                        }
+                    }
                 }
             }
             binding.alarmsPlaceholder.beVisibleIf(alarms.isEmpty())

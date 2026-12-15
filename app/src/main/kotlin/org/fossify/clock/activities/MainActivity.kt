@@ -21,6 +21,7 @@ import org.fossify.clock.adapters.ViewPagerAdapter
 import org.fossify.clock.databinding.ActivityMainBinding
 import org.fossify.clock.dpad.OkPress
 import org.fossify.clock.dpad.OkPressKey
+import org.fossify.clock.dpad.ReleaseAction
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.getClosestEnabledAlarmString
@@ -86,6 +87,8 @@ class MainActivity : SimpleActivity() {
     override val dpadRows = true
     private var showingHome = true
     private val homeDigitPress = OkPress()
+    private val screenKeyPress = ReleaseAction()
+    private var focusFallbackToken = Any()
     private var lastHomeRow: View? = null
     private val homeHandler = Handler(Looper.getMainLooper())
     private val homeStatusUpdater = object : Runnable {
@@ -217,6 +220,7 @@ class MainActivity : SimpleActivity() {
     }
 
     override fun onPause() {
+        cancelScreenInput()
         homeDigitPress.cancel()
         super.onPause()
         homeHandler.removeCallbacks(homeStatusUpdater)
@@ -278,6 +282,7 @@ class MainActivity : SimpleActivity() {
         val viewPagerAdapter = ViewPagerAdapter(supportFragmentManager)
         binding.viewPager.adapter = viewPagerAdapter
         binding.viewPager.onPageChangeListener {
+            cancelScreenInput()
             binding.mainTabsHolder.getTabAt(it)?.select()
         }
 
@@ -333,6 +338,7 @@ class MainActivity : SimpleActivity() {
                 )
             },
             tabSelectedAction = {
+                if (binding.viewPager.currentItem != it.position) getCurrentScreen()?.cancelDpadPress()
                 binding.viewPager.currentItem = it.position
                 updateBottomTabItemColors(
                     view = it.customView,
@@ -411,6 +417,7 @@ class MainActivity : SimpleActivity() {
     }
 
     private fun showHome() {
+        cancelScreenInput()
         getCurrentScreen()?.cancelDpadPress()
         homeDigitPress.cancel()
         showingHome = true
@@ -428,6 +435,7 @@ class MainActivity : SimpleActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) {
+            cancelScreenInput()
             getCurrentScreen()?.cancelDpadPress()
             homeDigitPress.cancel()
         }
@@ -440,7 +448,13 @@ class MainActivity : SimpleActivity() {
         }
     }
 
+    private fun cancelScreenInput() {
+        screenKeyPress.cancel()
+        focusFallbackToken = Any()
+    }
+
     private fun showScreen(index: Int) {
+        cancelScreenInput()
         getCurrentScreen()?.cancelDpadPress()
         homeDigitPress.cancel()
         showingHome = false
@@ -459,7 +473,15 @@ class MainActivity : SimpleActivity() {
             }
         )
         if (!focusedByScreen) {
-            binding.viewPager.post { binding.viewPager.requestFocus() }
+            val fallback = focusFallbackToken
+            binding.viewPager.post {
+                if (fallback === focusFallbackToken && !showingHome && hasWindowFocus() &&
+                    binding.viewPager.currentItem == index &&
+                    (currentFocus == null || currentFocus is NestedScrollView)
+                ) {
+                    binding.viewPager.requestFocus()
+                }
+            }
         }
     }
 
@@ -524,6 +546,7 @@ class MainActivity : SimpleActivity() {
         interruptOkHoldForOtherKey(event)
         val freshDown = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
         if (freshDown) {
+            cancelScreenInput()
             homeDigitPress.cancel()
             if (event.keyCode != KeyEvent.KEYCODE_DPAD_CENTER &&
                 event.keyCode != KeyEvent.KEYCODE_ENTER &&
@@ -532,24 +555,23 @@ class MainActivity : SimpleActivity() {
                 getCurrentScreen()?.cancelDpadPress()
             }
         }
-        // act on key up: a popup, dialog or screen opened on key down would get the key up and stop reacting to keys
-        val isKeyUp = event.action == KeyEvent.ACTION_UP && !event.isCanceled
+        // A popup or a screen opened on down would receive the following key-up itself.
+        // Pair the release with the screen that received the down; Home keeps Android's normal Back.
+        val menuKey = event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_SOFT_LEFT
+        if (menuKey || (event.keyCode == KeyEvent.KEYCODE_BACK && !showingHome)) {
+            val owner = if (showingHome) null else binding.viewPager
+            val key = OkPressKey(event.keyCode, event.deviceId, event.downTime)
+            val focused = hasWindowFocus()
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> screenKeyPress.down(key, owner, focused, event.isCanceled, !freshDown)
+                KeyEvent.ACTION_UP -> if (screenKeyPress.up(key, owner, focused, event.isCanceled)) {
+                    if (menuKey) showScreenMenu() else showHome()
+                }
+            }
+            return true
+        }
+
         when (event.keyCode) {
-            // the Flip 2 has no Menu key: the left soft key opens the same menu
-            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SOFT_LEFT -> {
-                if (isKeyUp) {
-                    showScreenMenu()
-                }
-                return true
-            }
-
-            KeyEvent.KEYCODE_BACK -> if (!showingHome) {
-                if (isKeyUp) {
-                    showHome()
-                }
-                return true
-            }
-
             in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_5 -> if (showingHome) {
                 val row = homeRows[event.keyCode - KeyEvent.KEYCODE_1]
                 val key = OkPressKey(event.keyCode, event.deviceId, event.downTime)
