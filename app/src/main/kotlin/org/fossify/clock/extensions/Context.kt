@@ -279,7 +279,13 @@ fun Context.hideNotification(id: Int) {
     notificationManager.cancel(id)
 }
 
-fun Context.hideTimerNotification(timerId: Int) = hideNotification(timerId)
+private const val TIMER_FINISHED_NOTIFICATION_TAG = "clock.finished.timer"
+
+fun Context.hideTimerNotification(timerId: Int) =
+    notificationManager.cancel(TIMER_FINISHED_NOTIFICATION_TAG, timerId)
+
+fun Context.postFinishedTimerNotification(timerId: Int, notification: Notification) =
+    notificationManager.notify(TIMER_FINISHED_NOTIFICATION_TAG, timerId, notification)
 
 fun Context.updateWidgets() {
     updateDigitalWidgets()
@@ -423,7 +429,7 @@ fun Context.getTimerNotification(timer: Timer, pendingIntent: PendingIntent): No
 
     val channelId =
         timer.channelId ?: "simple_timer_channel_${soundUri}_${System.currentTimeMillis()}"
-    timerHelper.insertOrUpdateTimer(timer.copy(channelId = channelId))
+    if (timer.channelId == null) timerHelper.saveChannel(timer, channelId)
 
     try {
         notificationManager.deleteNotificationChannel(channelId)

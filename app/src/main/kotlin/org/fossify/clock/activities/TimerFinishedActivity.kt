@@ -9,7 +9,6 @@ import org.fossify.clock.databinding.ActivityTimerFinishedBinding
 import org.fossify.clock.dpad.OkPress
 import org.fossify.clock.dpad.OkPressKey
 import org.fossify.commons.extensions.getFormattedDuration
-import org.fossify.clock.extensions.hideTimerNotification
 import org.fossify.clock.extensions.secondsToMillis
 import org.fossify.clock.extensions.timerHelper
 import org.fossify.clock.helpers.INVALID_TIMER_ID
@@ -37,7 +36,6 @@ class TimerFinishedActivity : SimpleActivity() {
     private val actionPress = OkPress()
     private var timer: Timer? = null
     private var handled = false
-    private var sawFinished = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,22 +81,23 @@ class TimerFinishedActivity : SimpleActivity() {
         actionPress.cancel()
         timer = null
         handled = false
-        sawFinished = false
         binding.timerFinishedTime.text = ""
         binding.timerFinishedLabel.text = getString(R.string.time_expired)
-        timerHelper.tryGetTimer(request.id) { timer ->
+        readCurrentFinishedTimer(request)
+    }
+
+    private fun readCurrentFinishedTimer(request: TimerFinishedSelection.Request) {
+        val lookup = selection.beginLookup(request)
+        timerHelper.tryGetTimer(request.id) { resolved ->
             runOnUiThread {
-                if (!canApply(request)) return@runOnUiThread
-                // The finished state may still be on its way to the database; idle is really over.
-                if (timer == null || timer.state is TimerState.Idle) {
+                if (!canApply(request) || !selection.isCurrentLookup(lookup)) return@runOnUiThread
+                if (resolved == null || resolved.id != request.id || resolved.state !is TimerState.Finished) {
                     finishActivity()
                     return@runOnUiThread
                 }
-                if (timer.id != request.id) return@runOnUiThread
-                this.timer = timer
-                sawFinished = sawFinished || timer.state is TimerState.Finished
-                binding.timerFinishedTime.text = timer.seconds.getFormattedDuration()
-                binding.timerFinishedLabel.text = timer.label.ifEmpty { getString(R.string.time_expired) }
+                timer = resolved
+                binding.timerFinishedTime.text = resolved.seconds.getFormattedDuration()
+                binding.timerFinishedLabel.text = resolved.label.ifEmpty { getString(R.string.time_expired) }
             }
         }
     }
@@ -133,11 +132,10 @@ class TimerFinishedActivity : SimpleActivity() {
             val currentId = currentTimer.id ?: return true
             handled = true
             if (restart) {
-                EventBus.getDefault().post(TimerEvent.Start(currentId, currentTimer.seconds.secondsToMillis))
+                EventBus.getDefault().post(TimerEvent.RestartFinished(currentId, currentTimer.seconds.secondsToMillis))
             } else {
-                EventBus.getDefault().post(TimerEvent.Reset(currentId))
+                EventBus.getDefault().post(TimerEvent.DismissFinished(currentId))
             }
-            hideTimerNotification(currentId)
             finishActivity()
         }
         return true
@@ -148,17 +146,7 @@ class TimerFinishedActivity : SimpleActivity() {
     fun onMessageEvent(@Suppress("unused") event: TimerEvent.Refresh) {
         val request = selection.current ?: return
         if (request.id == INVALID_TIMER_ID || !canApply(request)) return
-        timerHelper.tryGetTimer(request.id) { timer ->
-            runOnUiThread {
-                if (!canApply(request) || (timer != null && timer.id != request.id)) return@runOnUiThread
-                when {
-                    timer == null || timer.state is TimerState.Idle || timer.state is TimerState.Paused -> finishActivity()
-                    timer.state is TimerState.Finished -> sawFinished = true
-                    // Started again elsewhere after it finished.
-                    sawFinished -> finishActivity()
-                }
-            }
-        }
+        readCurrentFinishedTimer(request)
     }
 
     private fun showOverLockscreen() {

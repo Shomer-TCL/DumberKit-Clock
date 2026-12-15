@@ -61,18 +61,27 @@ class AlarmService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val action = intent?.action ?: ACTION_START_ALARM
         val alarmId = intent?.getIntExtra(ALARM_ID, -1) ?: -1
-        val newAlarm = applicationContext.dbHelper.getAlarmWithId(alarmId)
-        if (alarmId == -1 || newAlarm == null) {
+        if (alarmId <= 0) {
             stopSelfIfIdle()
             return START_NOT_STICKY
         }
 
-        when (action) {
-            ACTION_START_ALARM -> startNewAlarm(newAlarm)
+        when (intent?.action) {
+            ACTION_START_ALARM -> {
+                val alarm = applicationContext.dbHelper.getAlarmWithId(alarmId)
+                if (alarm?.isEnabled != true) {
+                    stopSelfIfIdle()
+                    return START_NOT_STICKY
+                }
+                startNewAlarm(alarm)
+            }
+            // The accepted ringing ID can still be stopped after its database row was deleted.
             ACTION_STOP_ALARM -> stopActiveAlarm(alarmId)
-            else -> throw IllegalArgumentException("Unknown action: $action")
+            else -> {
+                stopSelfIfIdle()
+                return START_NOT_STICKY
+            }
         }
 
         return START_STICKY

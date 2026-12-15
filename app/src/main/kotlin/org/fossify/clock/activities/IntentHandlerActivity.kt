@@ -193,47 +193,46 @@ class IntentHandlerActivity : SimpleActivity() {
     }
 
     private fun Intent.setNewTimer() {
-        val length = getIntExtra(AlarmClock.EXTRA_LENGTH, -1)
+        val length = getIntExtra(AlarmClock.EXTRA_LENGTH, 0).takeIf { it > 0 }
         val message = getStringExtra(AlarmClock.EXTRA_MESSAGE)
         val skipUi = getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, false)
 
-        fun createAndStartNewTimer() {
-            val newTimer = createNewTimer()
-            if (message != null) {
-                newTimer.label = message
+        fun createNew() {
+            if (isFinishing || isDestroyed) return
+            val timer = createNewTimer()
+            if (message != null) timer.label = message
+            if (length != null) timer.seconds = length
+            if (length == null || !skipUi) {
+                openEditTimer(timer)
+                return
             }
-
-            if (length < 0 || !skipUi) {
-                newTimer.id = -1
-                openEditTimer(newTimer)
-            } else {
-                newTimer.seconds = length
-                newTimer.oneShot = true
-
-                timerHelper.insertOrUpdateTimer(newTimer) {
-                    config.timerLastConfig = newTimer
-                    newTimer.id = it.toInt()
-                    startTimer(newTimer)
+            timer.oneShot = true
+            timerHelper.saveTimerFromEditor(timer) { result ->
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val id = result.getOrNull()?.takeIf { it in 1L..Int.MAX_VALUE.toLong() }
+                    if (id == null) {
+                        toast(org.fossify.commons.R.string.unknown_error_occurred)
+                        finish()
+                    } else {
+                        timer.id = id.toInt()
+                        config.timerLastConfig = timer
+                        startTimer(timer)
+                    }
                 }
             }
         }
 
-        if (hasExtra(AlarmClock.EXTRA_LENGTH)) {
-            timerHelper.findTimers(length, message ?: "") {
-                val existingTimer = it.firstOrNull { it.state is TimerState.Idle }
-
-                // We don't want to accidentally edit existing timer, so allow reuse only when skipping UI
-                if (existingTimer != null
-                    && skipUi
-                    && (existingTimer.state is TimerState.Idle || (existingTimer.state is TimerState.Finished && !existingTimer.oneShot))
-                ) {
-                    startTimer(existingTimer)
-                } else {
-                    createAndStartNewTimer()
+        if (length == null || !skipUi) {
+            createNew()
+        } else {
+            timerHelper.findTimers(length, message.orEmpty()) { matched ->
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val idle = matched.firstOrNull { it.state is TimerState.Idle && !it.oneShot }
+                    if (idle == null) createNew() else startTimer(idle)
                 }
             }
-        } else {
-            createAndStartNewTimer()
         }
     }
 
@@ -378,7 +377,7 @@ class IntentHandlerActivity : SimpleActivity() {
     }
 
     private fun openEditTimer(timer: Timer) {
-        EditTimerDialog(this, timer) {
+        EditTimerDialog(this, timer, keepPrefill = true, onCancel = { finish() }) {
             timer.id = it.toInt()
             startTimer(timer)
         }
@@ -390,41 +389,26 @@ class IntentHandlerActivity : SimpleActivity() {
     }
 
     private fun startTimer(timer: Timer) {
-        handleNotificationPermission { granted ->
-            val newState = TimerState.Running(
-                duration = timer.seconds.secondsToMillis,
-                tick = timer.seconds.secondsToMillis
-            )
-            val newTimer = timer.copy(state = newState)
-            fun notifyAndStartTimer() {
-                EventBus.getDefault().post(
-                    TimerEvent.Start(
-                        timerId = newTimer.id!!,
-                        duration = newTimer.seconds.secondsToMillis
-                    )
-                )
-                EventBus.getDefault().post(TimerEvent.Refresh)
-            }
+        val id = timer.id ?: return
+        fun notifyAndStartTimer() {
+            if (isFinishing || isDestroyed) return
+            EventBus.getDefault().post(TimerEvent.Start(id, timer.seconds.secondsToMillis))
+            finish()
+        }
 
+        handleNotificationPermission { granted ->
+            if (isFinishing || isDestroyed) return@handleNotificationPermission
             if (granted) {
-                timerHelper.insertOrUpdateTimer(newTimer) {
-                    notifyAndStartTimer()
-                    finish()
-                }
+                notifyAndStartTimer()
             } else {
                 PermissionRequiredDialog(
                     activity = this,
                     textId = org.fossify.commons.R.string.allow_notifications_reminders,
                     positiveActionCallback = {
                         openNotificationSettings()
-                        timerHelper.insertOrUpdateTimer(newTimer) {
-                            notifyAndStartTimer()
-                            finish()
-                        }
+                        notifyAndStartTimer()
                     },
-                    negativeActionCallback = {
-                        finish()
-                    }
+                    negativeActionCallback = { finish() },
                 )
             }
         }

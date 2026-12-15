@@ -34,6 +34,7 @@ import org.fossify.clock.helpers.Stopwatch
 import org.fossify.clock.helpers.applyDpadFocusHighlight
 import org.fossify.clock.helpers.dpadCompactTopBar
 import org.fossify.clock.helpers.dpadPopupMenu
+import org.fossify.clock.fragments.AlarmSummaryRequests
 import org.fossify.clock.models.TimerState
 import org.fossify.clock.extensions.handleFullScreenNotificationsPermission
 import org.fossify.clock.extensions.updateWidgets
@@ -90,6 +91,9 @@ class MainActivity : SimpleActivity() {
     private val screenKeyPress = ReleaseAction()
     private var focusFallbackToken = Any()
     private var lastHomeRow: View? = null
+    private val homeAlarmRequests = AlarmSummaryRequests()
+    private val homeTimerRequests = AlarmSummaryRequests()
+    private var homeResumed = false
     private val homeHandler = Handler(Looper.getMainLooper())
     private val homeStatusUpdater = object : Runnable {
         override fun run() {
@@ -179,6 +183,8 @@ class MainActivity : SimpleActivity() {
         setupTabColors()
         checkShortcuts()
         updateHomeColors()
+        homeResumed = true
+        updateAlarmStatus()
         homeHandler.post(homeStatusUpdater)
     }
 
@@ -220,6 +226,8 @@ class MainActivity : SimpleActivity() {
     }
 
     override fun onPause() {
+        homeResumed = false
+        invalidateHomeStatus()
         cancelScreenInput()
         homeDigitPress.cancel()
         super.onPause()
@@ -454,6 +462,7 @@ class MainActivity : SimpleActivity() {
     }
 
     private fun showScreen(index: Int) {
+        invalidateHomeStatus()
         cancelScreenInput()
         getCurrentScreen()?.cancelDpadPress()
         homeDigitPress.cancel()
@@ -485,11 +494,14 @@ class MainActivity : SimpleActivity() {
         }
     }
 
+    private fun invalidateHomeStatus() {
+        homeTimerRequests.begin()
+        homeAlarmRequests.begin()
+    }
+
     /** Current time, running stopwatch and timer, refreshed every second while the list is shown. */
     private fun updateHomeStatus() {
-        if (!showingHome) {
-            return
-        }
+        if (!showingHome || !homeResumed) return
 
         val pattern = if (config.use24HourFormat) FORMAT_24H else FORMAT_12H
         binding.homeClockStatus.text = SimpleDateFormat(pattern, Locale.getDefault()).format(Date())
@@ -499,6 +511,7 @@ class MainActivity : SimpleActivity() {
             Stopwatch.totalTime.getFormattedDuration()
         }
 
+        val request = homeTimerRequests.begin()
         timerHelper.getTimers { timers ->
             val remaining = timers.mapNotNull {
                 when (val state = it.state) {
@@ -509,15 +522,21 @@ class MainActivity : SimpleActivity() {
             }.minOrNull()
 
             runOnUiThread {
-                binding.homeTimerStatus.text = remaining?.getFormattedDuration() ?: ""
+                if (showingHome && homeResumed && homeTimerRequests.isCurrent(request)) {
+                    binding.homeTimerStatus.text = remaining?.getFormattedDuration() ?: ""
+                }
             }
         }
     }
 
     private fun updateAlarmStatus() {
+        if (!showingHome || !homeResumed) return
+        val request = homeAlarmRequests.begin()
         getClosestEnabledAlarmString { nextAlarm ->
             runOnUiThread {
-                binding.homeAlarmStatus.text = nextAlarm
+                if (showingHome && homeResumed && homeAlarmRequests.isCurrent(request)) {
+                    binding.homeAlarmStatus.text = nextAlarm
+                }
             }
         }
     }

@@ -9,6 +9,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TimerFinishedSelectionTest {
+    @Test fun onlyNewestReadCanCloseOrArmCurrentScreen() {
+        val selection = TimerFinishedSelection()
+        val request = selection.replace(4)
+        val initial = selection.beginLookup(request)
+        val refresh = selection.beginLookup(request)
+        assertFalse(selection.isCurrentLookup(initial))
+        assertTrue(selection.isCurrentLookup(refresh))
+        val replacement = selection.replace(4)
+        val next = selection.beginLookup(replacement)
+        assertFalse(selection.isCurrentLookup(refresh))
+        selection.beginLookup(request)
+        assertTrue(selection.isCurrentLookup(next))
+    }
+
     @Test fun lateLookupAndUnresolvedSelectionCannotActOnPreviousTimer() {
         val selection = TimerFinishedSelection()
         val old = selection.replace(3)

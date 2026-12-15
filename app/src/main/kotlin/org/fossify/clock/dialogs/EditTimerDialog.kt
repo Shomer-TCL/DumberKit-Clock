@@ -15,7 +15,13 @@ import org.fossify.commons.dialogs.SelectAlarmSoundDialog
 import org.fossify.commons.extensions.*
 import org.fossify.commons.models.AlarmSound
 
-class EditTimerDialog(val activity: SimpleActivity, timer: Timer, val callback: (id: Long) -> Unit) {
+class EditTimerDialog(
+    private val activity: SimpleActivity,
+    timer: Timer,
+    keepPrefill: Boolean = false,
+    private val onCancel: () -> Unit = {},
+    private val callback: (id: Long) -> Unit,
+) {
     private val binding = DialogEditTimerBinding.inflate(activity.layoutInflater)
     private val textColor = activity.getProperTextColor()
     private val editDraft = TimerEditDraft(timer)
@@ -23,7 +29,7 @@ class EditTimerDialog(val activity: SimpleActivity, timer: Timer, val callback: 
     private val draft = editDraft.value
 
     init {
-        restoreLastAlarm()
+        if (!keepPrefill) restoreLastAlarm()
         updateAlarmTime()
 
         binding.apply {
@@ -70,6 +76,8 @@ class EditTimerDialog(val activity: SimpleActivity, timer: Timer, val callback: 
         activity.getAlertDialogBuilder()
             .apply {
                 activity.setupDialogStuff(binding.root, this) { alertDialog ->
+                    var saved = false
+                    alertDialog.setOnDismissListener { if (!saved) onCancel() }
                     setupForKeys()
                     setupDpadSaveCancelRows(binding.editTimerRows.root, onCancel = alertDialog::dismiss) {
                         if (!saveGate.tryStart()) return@setupDpadSaveCancelRows
@@ -79,6 +87,7 @@ class EditTimerDialog(val activity: SimpleActivity, timer: Timer, val callback: 
                             activity.runOnUiThread {
                                 result.fold(
                                     onSuccess = { id ->
+                                        saved = true
                                         activity.config.timerLastConfig = savedTimer
                                         callback(id)
                                         if (alertDialog.isShowing) alertDialog.dismiss()
