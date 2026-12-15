@@ -19,3 +19,8 @@ internal fun registerAlarmAndNotice(
         AlarmRegistration.ALARM_ONLY
     }
 }
+
+
+/** An expired relative TODAY value (including one restored from backup) must not ring immediately. */
+internal fun futureAlarmTrigger(timeInMinutes: Int, triggerMillis: Long?, nowMillis: Long): Long? =
+    triggerMillis?.takeIf { timeInMinutes in 0..1439 && it > nowMillis }

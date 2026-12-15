@@ -207,7 +207,11 @@ class AlarmController(
         val (triggerTimeMillis, registration) = synchronized(upcomingAlarmLock) {
             val current = db.getAlarmWithId(alarm.id) ?: return
             if (!current.isEnabled || current != alarm) return
-            val trigger = context.nextUnskippedAlarmTime(current)?.timeInMillis ?: return
+            val trigger = futureAlarmTrigger(
+                current.timeInMinutes,
+                context.nextUnskippedAlarmTime(current)?.timeInMillis,
+                System.currentTimeMillis(),
+            ) ?: return
             trigger to context.setupAlarmClock(alarm = current, triggerTimeMillis = trigger)
         }
 

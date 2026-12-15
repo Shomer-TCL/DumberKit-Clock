@@ -60,6 +60,8 @@ class TimerAdapter(
     private var startReorderDragListener: StartReorderDragListener
     private val timerArrowPress = TimerArrowPress()
 
+    fun cancelKeyPress() = timerArrowPress.cancel()
+
     companion object {
         private val diffUtil = object : DiffUtil.ItemCallback<Timer>() {
             override fun areItemsTheSame(oldItem: Timer, newItem: Timer): Boolean {
@@ -75,6 +77,7 @@ class TimerAdapter(
     init {
         setupDragListener(true)
         setHasStableIds(true)
+        stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
 
         val touchHelper = ItemTouchHelper(ItemMoveCallback(this))
         touchHelper.attachToRecyclerView(recyclerView)
@@ -87,19 +90,6 @@ class TimerAdapter(
 
     override fun getItemId(position: Int): Long {
         return getItem(position).id!!.toLong()
-    }
-
-    override fun submitList(list: MutableList<Timer>?, commitCallback: Runnable?) {
-        val layoutManager = recyclerView.layoutManager!!
-        val recyclerViewState = layoutManager.onSaveInstanceState()
-        super.submitList(list) {
-            layoutManager.onRestoreInstanceState(recyclerViewState)
-            commitCallback?.run()
-        }
-    }
-
-    override fun submitList(list: MutableList<Timer>?) {
-        submitList(list, null)
     }
 
     override fun getActionMenuId() = R.menu.cab_alarms

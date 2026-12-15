@@ -16,6 +16,7 @@ import org.fossify.clock.databinding.ActivitySettingsBinding
 import org.fossify.clock.dialogs.ExportDataDialog
 import org.fossify.clock.extensions.alarmManager
 import org.fossify.clock.extensions.config
+import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.openOverOtherAppsSettings
 import org.fossify.clock.extensions.dbHelper
 import org.fossify.clock.extensions.timerDb
@@ -39,6 +40,9 @@ import org.fossify.clock.helpers.applyTouchInputSetting
 import org.fossify.clock.helpers.assessAlarmReadiness
 import org.fossify.clock.helpers.dpadCompactTopBar
 import org.fossify.clock.models.AlarmTimerBackup
+import org.fossify.clock.models.AlarmEvent
+import org.fossify.clock.models.TimerEvent
+import org.greenrobot.eventbus.EventBus
 import org.fossify.commons.dialogs.RadioGroupDialog
 import org.fossify.commons.extensions.beGone
 import org.fossify.commons.extensions.beGoneIf
@@ -455,13 +459,17 @@ class SettingsActivity : SimpleActivity() {
     }
 
     private fun exportData(outputUri: Uri) {
-        val alarms = dbHelper.getAlarms()
-        val timers = timerDb.getTimers()
+        val snapshot = runCatching { AlarmTimerBackup(dbHelper.getAlarms(), timerDb.getTimers()) }.getOrNull()
+        if (snapshot == null) {
+            toast(org.fossify.commons.R.string.exporting_failed)
+            return
+        }
+        val (alarms, timers) = snapshot
         if (alarms.isEmpty() && timers.isEmpty()) {
             toast(org.fossify.commons.R.string.no_entries_for_exporting)
         } else {
             ExportHelper(this).exportData(
-                backup = AlarmTimerBackup(alarms, timers),
+                backup = snapshot,
                 outputUri = outputUri,
             ) {
                 toast(
@@ -500,8 +508,13 @@ class SettingsActivity : SimpleActivity() {
             context = this,
             dbHelper = dbHelper,
             timerDao = timerDb,
+            scheduleImportedAlarm = { alarmController.scheduleNextOccurrence(it) },
         ).importData(uri)
 
+        if (result == BackupImportOutcome.IMPORTED || result == BackupImportOutcome.PARTIAL) {
+            EventBus.getDefault().post(AlarmEvent.Refresh)
+            EventBus.getDefault().post(TimerEvent.Refresh)
+        }
         toast(
             when (result) {
                 BackupImportOutcome.IMPORTED -> org.fossify.commons.R.string.importing_successful

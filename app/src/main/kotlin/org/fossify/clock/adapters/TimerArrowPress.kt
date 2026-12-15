@@ -6,6 +6,8 @@ import org.fossify.clock.dpad.OkPressKey
 internal class TimerArrowPress {
     private var owner: Pair<OkPressKey, Int>? = null
 
+    fun cancel() { owner = null }
+
     fun down(key: OkPressKey, timerId: Int?, canceled: Boolean) {
         owner = if (timerId != null && !canceled) key to timerId else null
     }

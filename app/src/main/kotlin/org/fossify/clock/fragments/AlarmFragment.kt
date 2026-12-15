@@ -172,24 +172,7 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
                 })
 
                 SORT_BY_CUSTOM -> {
-                    val customAlarmsSortOrderString = activity?.config?.alarmsCustomSorting
-                    if (customAlarmsSortOrderString == "") {
-                        newAlarms.sortBy { it.id }
-                    } else {
-                        val customAlarmsSortOrder: List<Int> =
-                            customAlarmsSortOrderString?.split(", ")?.map { it.toInt() }!!
-                        val alarmsIdValueMap = newAlarms.associateBy { it.id }
-
-                        val sortedAlarms: ArrayList<Alarm> = ArrayList()
-                        customAlarmsSortOrder.map { id ->
-                            if (alarmsIdValueMap[id] != null) {
-                                sortedAlarms.add(alarmsIdValueMap[id] as Alarm)
-                            }
-                        }
-
-                        newAlarms =
-                            (sortedAlarms + newAlarms.filter { it !in sortedAlarms }) as ArrayList<Alarm>
-                    }
+                    newAlarms = ArrayList(stableCustomOrder(newAlarms.sortedBy { it.id }, safeContext.config.alarmsCustomSorting) { it.id })
                 }
             }
 

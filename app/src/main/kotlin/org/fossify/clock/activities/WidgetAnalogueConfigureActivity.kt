@@ -10,7 +10,7 @@ import android.os.Bundle
 import android.widget.SeekBar
 import org.fossify.clock.databinding.WidgetConfigAnalogueBinding
 import org.fossify.clock.extensions.config
-import org.fossify.clock.helpers.MyAnalogueTimeWidgetProvider
+import org.fossify.clock.extensions.updateWidgets
 import org.fossify.commons.dialogs.ColorPickerDialog
 import org.fossify.commons.dialogs.FeatureLockedDialog
 import org.fossify.commons.extensions.adjustAlpha
@@ -103,7 +103,7 @@ class WidgetAnalogueConfigureActivity : SimpleActivity() {
 
     private fun saveConfig() {
         storeWidgetColors()
-        requestWidgetUpdate()
+        updateWidgets()
 
         Intent().apply {
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, mWidgetId)
@@ -124,18 +124,6 @@ class WidgetAnalogueConfigureActivity : SimpleActivity() {
                 mBgColorWithoutTransparency = color
                 updateBackgroundColor()
             }
-        }
-    }
-
-    private fun requestWidgetUpdate() {
-        Intent(
-            AppWidgetManager.ACTION_APPWIDGET_UPDATE,
-            null,
-            this,
-            MyAnalogueTimeWidgetProvider::class.java
-        ).apply {
-            putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(mWidgetId))
-            sendBroadcast(this)
         }
     }
 

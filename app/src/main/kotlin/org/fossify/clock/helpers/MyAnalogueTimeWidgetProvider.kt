@@ -17,12 +17,12 @@ import org.fossify.commons.extensions.getLaunchIntent
 class MyAnalogueTimeWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
-        performUpdate(context)
+        performUpdate(context, appWidgetManager, appWidgetIds)
     }
 
-    private fun performUpdate(context: Context) {
-        val appWidgetManager = AppWidgetManager.getInstance(context) ?: return
-        appWidgetManager.getAppWidgetIds(getComponentName(context)).forEach {
+    private fun performUpdate(context: Context, appWidgetManager: AppWidgetManager, requested: IntArray) {
+        val installed = appWidgetManager.getAppWidgetIds(getComponentName(context)).toSet()
+        requested.filter { it > 0 && it in installed }.distinct().forEach {
             RemoteViews(context.packageName, R.layout.widget_analogue).apply {
                 updateColors(context, this)
                 setupAppOpenIntent(context, this)
@@ -48,6 +48,6 @@ class MyAnalogueTimeWidgetProvider : AppWidgetProvider() {
 
     override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle?) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        performUpdate(context)
+        performUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
     }
 }

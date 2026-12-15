@@ -238,6 +238,7 @@ fun Context.getOpenTimerTabIntent(timerId: Int): PendingIntent {
     val intent = getLaunchIntent() ?: Intent(this, SplashActivity::class.java)
     intent.putExtra(OPEN_TAB, TAB_TIMER)
     intent.putExtra(TIMER_ID, timerId)
+    intent.data = "clock://timer/$timerId".toUri()
     return PendingIntent.getActivity(
         this,
         timerId,
@@ -298,10 +299,9 @@ fun Context.updateDigitalWidgets() {
         ?.getAppWidgetIds(component) ?: return
 
     if (widgetIds.isNotEmpty()) {
-        val ids = intArrayOf(R.xml.widget_digital_clock_info)
         Intent(applicationContext, MyDigitalTimeWidgetProvider::class.java).apply {
             action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
-            putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, widgetIds)
             sendBroadcast(this)
         }
     }
@@ -313,10 +313,9 @@ fun Context.updateAnalogueWidgets() {
         ?.getAppWidgetIds(component) ?: return
 
     if (widgetIds.isNotEmpty()) {
-        val ids = intArrayOf(R.xml.widget_analogue_clock_info)
         Intent(applicationContext, MyAnalogueTimeWidgetProvider::class.java).apply {
             action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
-            putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, widgetIds)
             sendBroadcast(this)
         }
     }
@@ -412,7 +411,7 @@ fun Context.getClosestEnabledAlarmString(callback: (result: String) -> Unit) {
 
 fun Context.getEnabledAlarms(callback: (result: List<Alarm>?) -> Unit) {
     ensureBackgroundThread {
-        val alarms = dbHelper.getEnabledAlarms()
+        val alarms = runCatching { dbHelper.getEnabledAlarms() }.getOrNull()
         Handler(Looper.getMainLooper()).post {
             callback(alarms)
         }

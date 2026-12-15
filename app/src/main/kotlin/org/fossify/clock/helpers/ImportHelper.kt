@@ -9,11 +9,13 @@ import org.fossify.clock.interfaces.TimerDao
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.AlarmTimerBackup
 import org.fossify.clock.models.Timer
+import org.fossify.clock.models.TimerState
 
 internal class ImportHelper(
     private val context: Context,
     private val dbHelper: DBHelper,
     private val timerDao: TimerDao,
+    private val scheduleImportedAlarm: (Alarm) -> Unit,
 ) {
 
     /** Called from the document picker's background worker. Only inserts new rows. */
@@ -28,10 +30,15 @@ internal class ImportHelper(
             val existingAlarms = dbHelper.getAlarms()
             val existingTimers = timerDao.getTimers()
             val alarms = importBackupEntries(backup.alarms, existingAlarms, ::isAlarmAlreadyInserted) { alarm ->
-                dbHelper.insertAlarm(alarm) != -1
+                val id = dbHelper.insertAlarm(alarm)
+                if (id > 0 && alarm.isEnabled) {
+                    // Use the real target row ID. Current scheduling permission/eligibility still applies.
+                    runCatching { scheduleImportedAlarm(alarm.copy(id = id)) }
+                }
+                id > 0
             }
             val timers = importBackupEntries(backup.timers, existingTimers, ::isTimerAlreadyInserted) { timer ->
-                timerDao.insertImportedTimer(timer.copy(id = null)) > 0L
+                timerDao.insertImportedTimer(restoredTimerConfiguration(timer)) > 0L
             }
             (alarms + timers).outcome()
         } catch (_: Exception) {
@@ -71,3 +78,7 @@ internal class ImportHelper(
     }
 }
 
+
+/** Backups can preserve a preset, but not an in-progress countdown tied to another app run. */
+internal fun restoredTimerConfiguration(timer: Timer): Timer =
+    timer.copy(id = null, state = TimerState.Idle, channelId = null)

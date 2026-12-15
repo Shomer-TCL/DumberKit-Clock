@@ -5,6 +5,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class AlarmRegistrationTest {
+    @Test fun expiredOrMalformedRestoredAlarmCannotReachScheduler() {
+        org.junit.Assert.assertNull(futureAlarmTrigger(480, 2999L, 3000L))
+        org.junit.Assert.assertNull(futureAlarmTrigger(480, 3000L, 3000L))
+        org.junit.Assert.assertNull(futureAlarmTrigger(-1, 3001L, 3000L))
+        org.junit.Assert.assertNull(futureAlarmTrigger(1440, 3001L, 3000L))
+        org.junit.Assert.assertEquals(3001L, futureAlarmTrigger(480, 3001L, 3000L))
+    }
+
     @Test fun rejectedAlarmDoesNotScheduleANotice() {
         var noticeCalled = false
         val result = registerAlarmAndNotice({ throw SecurityException() }, { noticeCalled = true })

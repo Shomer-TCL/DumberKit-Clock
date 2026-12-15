@@ -124,11 +124,17 @@ class MainActivity : SimpleActivity() {
 
         storeStateVariables()
         val openTab = intent.hasExtra(OPEN_TAB)
+        val timerToOpen = if (intent.getIntExtra(OPEN_TAB, -1) == TAB_TIMER) {
+            intent.getIntExtra(TIMER_ID, INVALID_TIMER_ID)
+        } else {
+            INVALID_TIMER_ID
+        }
         initFragments()
         setupTabs()
         setupHome()
         if (openTab) {
             showScreen(binding.viewPager.currentItem)
+            if (timerToOpen > 0) getViewPagerAdapter()?.updateTimerPosition(timerToOpen)
         } else {
             showHome()
         }
@@ -229,6 +235,7 @@ class MainActivity : SimpleActivity() {
         homeResumed = false
         invalidateHomeStatus()
         cancelScreenInput()
+        getCurrentScreen()?.cancelDpadPress()
         homeDigitPress.cancel()
         super.onPause()
         homeHandler.removeCallbacks(homeStatusUpdater)
@@ -296,11 +303,6 @@ class MainActivity : SimpleActivity() {
 
         val tabToOpen = intent.getIntExtra(OPEN_TAB, config.defaultTab)
         intent.removeExtra(OPEN_TAB)
-        if (tabToOpen == TAB_TIMER) {
-            val timerId = intent.getIntExtra(TIMER_ID, INVALID_TIMER_ID)
-            viewPagerAdapter.updateTimerPosition(timerId)
-        }
-
         if (tabToOpen == TAB_STOPWATCH) {
             config.toggleStopwatch = intent.getBooleanExtra(TOGGLE_STOPWATCH, false)
         }

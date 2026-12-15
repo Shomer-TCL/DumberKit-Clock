@@ -11,9 +11,9 @@ import android.os.Bundle
 import android.widget.SeekBar
 import org.fossify.clock.databinding.WidgetConfigDigitalBinding
 import org.fossify.clock.extensions.config
+import org.fossify.clock.extensions.updateWidgets
 import org.fossify.clock.helpers.FORMAT_12H
 import org.fossify.clock.helpers.FORMAT_24H
-import org.fossify.clock.helpers.MyDigitalTimeWidgetProvider
 import org.fossify.clock.helpers.SIMPLE_PHONE
 import org.fossify.commons.dialogs.ColorPickerDialog
 import org.fossify.commons.dialogs.FeatureLockedDialog
@@ -124,7 +124,7 @@ class WidgetDigitalConfigureActivity : SimpleActivity() {
 
     private fun saveConfig() {
         storeWidgetColors()
-        requestWidgetUpdate()
+        updateWidgets()
 
         Intent().apply {
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, mWidgetId)
@@ -155,18 +155,6 @@ class WidgetDigitalConfigureActivity : SimpleActivity() {
                 mTextColor = color
                 updateTextColor()
             }
-        }
-    }
-
-    private fun requestWidgetUpdate() {
-        Intent(
-            AppWidgetManager.ACTION_APPWIDGET_UPDATE,
-            null,
-            this,
-            MyDigitalTimeWidgetProvider::class.java
-        ).apply {
-            putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(mWidgetId))
-            sendBroadcast(this)
         }
     }
 
