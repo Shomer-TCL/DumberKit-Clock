@@ -74,10 +74,8 @@ internal fun Context.retireUpcomingAlarm(id: Int, dueOnly: Boolean = false) = sy
 }
 
 internal fun Context.registerUpcomingAlarm(alarm: Alarm, triggerMillis: Long, dismissalMillis: Long) {
-    // Recurrence skipping may schedule with a temporary day mask; bind the notice to the
-    // persisted alarm the user can edit, and to the actual trigger registered above.
     val current = checkNotNull(dbHelper.getAlarmWithId(alarm.id))
-    check(current.isEnabled && current.copy(days = alarm.days) == alarm)
+    check(current.isEnabled && current == alarm)
     val occurrence = checkNotNull(UpcomingAlarmOccurrence.create(alarm.id, triggerMillis, current.noticeSignature()))
     check(noticeOwners.edit().putString(alarm.id.toString(), occurrence.encode()).commit())
     try {
@@ -99,9 +97,8 @@ internal fun Context.eligibleUpcomingAlarm(occurrence: UpcomingAlarmOccurrence):
     }
 }
 
-internal fun Context.claimUpcomingAlarm(occurrence: UpcomingAlarmOccurrence): Alarm? {
-    val alarm = eligibleUpcomingAlarm(occurrence) ?: return null
-    if (!noticeOwners.edit().remove(occurrence.alarmId.toString()).commit()) return null
-    runCatching { cancelNoticeIntents(occurrence) }
-    return alarm
-}
+/** Use the actual registered trigger when present, including an upcoming snooze. */
+internal fun Context.registeredUpcomingAlarmTime(alarm: Alarm): Long? =
+    owner(alarm.id)?.takeIf {
+        it.eligible(it, alarm.isEnabled, alarm.noticeSignature(), System.currentTimeMillis())
+    }?.triggerMillis

@@ -4,7 +4,10 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import org.fossify.clock.extensions.cancelAlarmClock
-import org.fossify.clock.extensions.claimUpcomingAlarm
+import org.fossify.clock.extensions.eligibleUpcomingAlarm
+import org.fossify.clock.extensions.nextUnskippedAlarmTime
+import org.fossify.clock.extensions.rememberRecurringSkip
+import org.fossify.clock.extensions.registeredUpcomingAlarmTime
 import org.fossify.clock.extensions.upcomingAlarmLock
 import org.fossify.clock.extensions.dbHelper
 import org.fossify.clock.extensions.setupAlarmClock
@@ -13,7 +16,6 @@ import org.fossify.clock.extensions.updateWidgets
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.AlarmEvent
 import org.fossify.clock.services.AlarmService
-import org.fossify.commons.extensions.removeBit
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.greenrobot.eventbus.EventBus
@@ -35,7 +37,6 @@ class AlarmController(
      */
     fun rescheduleEnabledAlarms() {
         db.getEnabledAlarms().forEach {
-            // TODO: Skipped upcoming alarms are being *rescheduled* here.
             if (!it.isToday() || it.timeInMinutes > getCurrentDayMinutes()) {
                 scheduleNextOccurrence(it, false)
             }
@@ -66,9 +67,14 @@ class AlarmController(
     fun skipNextOccurrence(alarmId: Int) {
         ensureBackgroundThread {
             val skipped = synchronized(upcomingAlarmLock) {
-                val alarm = db.getAlarmWithId(alarmId) ?: return@synchronized false
-                skipAlarm(alarm)
-                true
+                val alarm = db.getAlarmWithId(alarmId)?.takeIf { it.isEnabled } ?: return@synchronized false
+                val trigger = if (alarm.isRecurring()) {
+                    context.registeredUpcomingAlarmTime(alarm)
+                        ?: context.nextUnskippedAlarmTime(alarm)?.timeInMillis
+                } else {
+                    null
+                }
+                skipAlarm(alarm, trigger)
             }
             if (skipped) notifyObservers()
         }
@@ -76,38 +82,24 @@ class AlarmController(
 
     internal fun skipNextOccurrence(occurrence: UpcomingAlarmOccurrence): Boolean {
         val skipped = synchronized(upcomingAlarmLock) {
-            val alarm = context.claimUpcomingAlarm(occurrence) ?: return@synchronized false
-            skipAlarm(alarm)
-            true
+            val alarm = context.eligibleUpcomingAlarm(occurrence) ?: return@synchronized false
+            skipAlarm(alarm, occurrence.triggerMillis)
         }
         if (skipped) notifyObservers()
         return skipped
     }
 
-    private fun skipAlarm(alarm: Alarm) {
-        context.cancelAlarmClock(alarm)
-
-        // Schedule the *next* occurrence based on the original repeating schedule.
+    private fun skipAlarm(alarm: Alarm, triggerMillis: Long?): Boolean {
         if (alarm.isRecurring()) {
-            // TODO: This is a bit of a hack. Skipped alarms should be tracked properly.
-            val todayBitmask = getTodayBit()
-            if (alarm.days and todayBitmask != 0) {
-                // If there are other days set, schedule based on those remaining days.
-                val remainingDays = alarm.days.removeBit(todayBitmask)
-                if (remainingDays > 0) {
-                    val alarmForScheduling = alarm.copy(days = remainingDays)
-                    scheduleNextAlarm(alarmForScheduling)
-                } else {
-                    // Today was the ONLY weekday set. Skipping it means no weekdays are left.
-                    // TODO: But does this mean the alarm won't be scheduled for next week?
-                }
-            } else {
-                // Not scheduled for today anyway, just reschedule the alarm.
-                scheduleNextAlarm(alarm)
-            }
+            // Save the occurrence first. If storage fails, leave the existing alarm alone.
+            if (triggerMillis == null || !context.rememberRecurringSkip(alarm, triggerMillis)) return false
+            context.cancelAlarmClock(alarm)
+            scheduleNextAlarm(alarm)
         } else {
+            context.cancelAlarmClock(alarm)
             disableOrDeleteOneTimeAlarm(alarm)
         }
+        return true
     }
 
     /**
@@ -212,8 +204,12 @@ class AlarmController(
     }
 
     private fun scheduleNextAlarm(alarm: Alarm, showToast: Boolean = false) {
-        val triggerTimeMillis = getTimeOfNextAlarm(alarm)?.timeInMillis ?: return
-        val registration = context.setupAlarmClock(alarm = alarm, triggerTimeMillis = triggerTimeMillis)
+        val (triggerTimeMillis, registration) = synchronized(upcomingAlarmLock) {
+            val current = db.getAlarmWithId(alarm.id) ?: return
+            if (!current.isEnabled || current != alarm) return
+            val trigger = context.nextUnskippedAlarmTime(current)?.timeInMillis ?: return
+            trigger to context.setupAlarmClock(alarm = current, triggerTimeMillis = trigger)
+        }
 
         if (showToast && registration == AlarmRegistration.COMPLETE) {
             val now = Calendar.getInstance()

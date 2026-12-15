@@ -56,4 +56,18 @@ class AlarmEditDraftTest {
         val result = draft.finish(newAttempt, true, { error("Existing alarm") }, { it.id == 8 }) as AlarmEditDraft.Result.Saved
         assertEquals("Still new", result.alarm.label)
     }
+
+    @Test fun prefilledSystemAlarmRemainsNewAndKeepsTheRequestedTime() {
+        val requested = alarmRequestMinutes(explicitHour = true, hour = 18, minute = 25, fallback = 420)
+        val original = alarm(-1).copy(timeInMinutes = requested)
+        val draft = AlarmEditDraft(original)
+        val save = requireNotNull(draft.begin { it.isEnabled = true })
+        val result = draft.finish(save, true, insert = {
+            assertEquals(18 * 60 + 25, it.timeInMinutes)
+            18
+        }, update = { error("No existing alarm should be edited") }) as AlarmEditDraft.Result.Saved
+        assertEquals(18, result.alarm.id)
+        assertEquals(7 * 60 + 12, alarmRequestMinutes(false, 0, 12, 420))
+        assertEquals(-1, original.id)
+    }
 }

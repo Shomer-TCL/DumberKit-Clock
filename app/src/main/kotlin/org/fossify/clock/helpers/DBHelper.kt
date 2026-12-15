@@ -8,6 +8,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.text.TextUtils
 import org.fossify.clock.extensions.cancelAlarmClock
+import org.fossify.clock.extensions.forgetRecurringSkip
 import org.fossify.clock.extensions.upcomingAlarmLock
 import org.fossify.clock.extensions.createNewAlarm
 import org.fossify.clock.models.Alarm
@@ -87,7 +88,9 @@ class DBHelper private constructor(
         val selectionArgs = arrayOf(alarm.id.toString())
         val values = fillAlarmContentValues(alarm)
         val selection = "$COL_ID = ?"
-        mDb.update(ALARMS_TABLE_NAME, values, selection, selectionArgs) == 1
+        (mDb.update(ALARMS_TABLE_NAME, values, selection, selectionArgs) == 1).also { updated ->
+            if (updated) context.forgetRecurringSkip(alarm.id)
+        }
     }
 
     fun updateAlarmEnabledState(id: Int, isEnabled: Boolean): Boolean = synchronized(upcomingAlarmLock) {
@@ -95,7 +98,9 @@ class DBHelper private constructor(
         val values = ContentValues()
         values.put(COL_IS_ENABLED, isEnabled)
         val selection = "$COL_ID = ?"
-        mDb.update(ALARMS_TABLE_NAME, values, selection, selectionArgs) == 1
+        (mDb.update(ALARMS_TABLE_NAME, values, selection, selectionArgs) == 1).also { updated ->
+            if (updated) context.forgetRecurringSkip(id)
+        }
     }
 
     fun deleteAlarms(alarms: ArrayList<Alarm>): Unit = synchronized(upcomingAlarmLock) {
@@ -105,7 +110,9 @@ class DBHelper private constructor(
 
         val args = TextUtils.join(", ", alarms.map { it.id.toString() })
         val selection = "$ALARMS_TABLE_NAME.$COL_ID IN ($args)"
-        mDb.delete(ALARMS_TABLE_NAME, selection, null)
+        if (mDb.delete(ALARMS_TABLE_NAME, selection, null) > 0) {
+            alarms.forEach { context.forgetRecurringSkip(it.id) }
+        }
     }
 
     fun getAlarmWithId(id: Int) = getAlarms().firstOrNull { it.id == id }

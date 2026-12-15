@@ -50,7 +50,6 @@ import org.fossify.clock.helpers.TimerHelper
 import org.fossify.clock.helpers.formatTime
 import org.fossify.clock.helpers.getAllTimeZones
 import org.fossify.clock.helpers.getDefaultTimeZoneTitle
-import org.fossify.clock.helpers.getTimeOfNextAlarm
 import org.fossify.clock.helpers.registerAlarmAndNotice
 import org.fossify.clock.interfaces.TimerDao
 import org.fossify.clock.models.Alarm
@@ -381,7 +380,7 @@ fun Context.getClosestEnabledAlarmString(callback: (result: String) -> Unit) {
 
         val now = Calendar.getInstance()
         val nextAlarmList = enabledAlarms
-            .mapNotNull(::getTimeOfNextAlarm)
+            .mapNotNull { nextUnskippedAlarmTime(it, now) }
             .filter { it > now }
 
         val closestAlarmTime = nextAlarmList.minOrNull()

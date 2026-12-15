@@ -20,7 +20,9 @@ import org.fossify.clock.extensions.getHideTimerPendingIntent
 import org.fossify.clock.extensions.isBitSet
 import org.fossify.clock.extensions.secondsToMillis
 import org.fossify.clock.extensions.timerHelper
+import org.fossify.clock.extensions.upcomingAlarmLock
 import org.fossify.clock.helpers.DEFAULT_ALARM_MINUTES
+import org.fossify.clock.helpers.alarmRequestMinutes
 import org.fossify.clock.helpers.TODAY_BIT
 import org.fossify.clock.helpers.TOMORROW_BIT
 import org.fossify.clock.helpers.getBitsForCalendarDays
@@ -36,6 +38,7 @@ import org.fossify.commons.dialogs.PermissionRequiredDialog
 import org.fossify.commons.extensions.getDefaultAlarmSound
 import org.fossify.commons.extensions.getFilenameFromUri
 import org.fossify.commons.extensions.openNotificationSettings
+import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.SILENT
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.models.AlarmSound
@@ -127,10 +130,29 @@ class IntentHandlerActivity : SimpleActivity() {
                         && it.timeInMinutes == timeInMinutes
             }
 
-            if (existingAlarm != null && !existingAlarm.isEnabled) {
-                existingAlarm.isEnabled = true
-                startAlarm(existingAlarm)
-                finish()
+            if (existingAlarm != null) {
+                if (existingAlarm.isEnabled) {
+                    startAlarm(existingAlarm)
+                    finish()
+                    return
+                }
+                ensureBackgroundThread {
+                    val saved = runCatching {
+                        synchronized(upcomingAlarmLock) {
+                            val current = dbHelper.getAlarmWithId(existingAlarm.id)
+                            if (current == existingAlarm && dbHelper.updateAlarmEnabledState(existingAlarm.id, true)) {
+                                existingAlarm.copy(isEnabled = true)
+                            } else {
+                                null
+                            }
+                        }
+                    }.getOrNull()
+                    runOnUiThread {
+                        if (saved == null) toast(R.string.dpad_alarm_save_failed) else startAlarm(saved)
+                        finish()
+                    }
+                }
+                return
             }
         }
 
@@ -144,12 +166,13 @@ class IntentHandlerActivity : SimpleActivity() {
             newAlarm.label = message
         }
 
-        if (!hasExtra(AlarmClock.EXTRA_HOUR) || !skipUi) {
+        val requestedHour = hasExtra(AlarmClock.EXTRA_HOUR)
+        newAlarm.timeInMinutes = alarmRequestMinutes(requestedHour, hour, minute, DEFAULT_ALARM_MINUTES)
+        if (!requestedHour || !skipUi) {
+            // This is a new row, with prefilled platform values instead of the last in-app draft.
             newAlarm.id = -1
-            newAlarm.timeInMinutes += minute
             openEditAlarm(newAlarm)
         } else {
-            newAlarm.timeInMinutes = hour * 60 + minute
             if (newAlarm.days <= 0) {
                 newAlarm.days = if (newAlarm.timeInMinutes > getCurrentDayMinutes()) {
                     TODAY_BIT
@@ -160,9 +183,9 @@ class IntentHandlerActivity : SimpleActivity() {
             }
 
             ensureBackgroundThread {
-                newAlarm.id = dbHelper.insertAlarm(newAlarm)
+                newAlarm.id = runCatching { dbHelper.insertAlarm(newAlarm) }.getOrDefault(-1)
                 runOnUiThread {
-                    startAlarm(newAlarm)
+                    if (newAlarm.id > 0) startAlarm(newAlarm) else toast(R.string.dpad_alarm_save_failed)
                     finish()
                 }
             }

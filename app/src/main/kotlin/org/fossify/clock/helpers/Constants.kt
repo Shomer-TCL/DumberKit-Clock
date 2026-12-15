@@ -280,30 +280,34 @@ fun getTimeOfNextAlarm(alarm: Alarm): Calendar? {
     return getTimeOfNextAlarm(alarm.timeInMinutes, alarm.days)
 }
 
-fun getTimeOfNextAlarm(alarmTimeInMinutes: Int, days: Int): Calendar? {
-    val nextAlarmTime = Calendar.getInstance().apply {
+fun getTimeOfNextAlarm(alarmTimeInMinutes: Int, days: Int): Calendar? =
+    nextAlarmAfter(alarmTimeInMinutes, days, Calendar.getInstance())
+
+/** Compute a single occurrence after the given local reference, keeping the selected wall-clock time. */
+internal fun nextAlarmAfter(alarmTimeInMinutes: Int, days: Int, reference: Calendar): Calendar? {
+    val date = reference.clone() as Calendar
+    fun onDate() = (date.clone() as Calendar).apply {
         set(Calendar.HOUR_OF_DAY, alarmTimeInMinutes / 60)
         set(Calendar.MINUTE, alarmTimeInMinutes % 60)
         set(Calendar.SECOND, 0)
         set(Calendar.MILLISECOND, 0)
     }
 
-    return when (days) {
-        TODAY_BIT -> nextAlarmTime // do nothing, alarm is today
-        TOMORROW_BIT -> nextAlarmTime.apply { add(Calendar.DAY_OF_MONTH, 1) }
-        else -> {
-            val now = Calendar.getInstance()
-            repeat(8) {
-                val currentDay = getDayNumber(nextAlarmTime.get(Calendar.DAY_OF_WEEK))
-                if (days.isBitSet(currentDay) && now < nextAlarmTime) {
-                    return nextAlarmTime
-                } else {
-                    nextAlarmTime.add(Calendar.DAY_OF_MONTH, 1)
-                }
-            }
-            null
-        }
+    if (days == TODAY_BIT) return onDate()
+    if (days == TOMORROW_BIT) {
+        date.add(Calendar.DAY_OF_MONTH, 1)
+        return onDate()
     }
+
+    repeat(8) {
+        val currentDay = getDayNumber(date.get(Calendar.DAY_OF_WEEK))
+        if (days.isBitSet(currentDay)) {
+            val candidate = onDate()
+            if (reference < candidate) return candidate
+        }
+        date.add(Calendar.DAY_OF_MONTH, 1)
+    }
+    return null
 }
 
 fun updateNonRecurringAlarmDay(alarm: Alarm) {

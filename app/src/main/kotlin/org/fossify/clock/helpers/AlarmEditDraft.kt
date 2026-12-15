@@ -32,7 +32,7 @@ internal class AlarmEditDraft(initial: Alarm) {
         val candidate = attempt.candidate
         val savedId = try {
             when {
-                candidate.id == 0 -> insert(candidate)
+                candidate.id == 0 || candidate.id == -1 -> insert(candidate)
                 candidate.id > 0 && update(candidate) -> candidate.id
                 else -> -1
             }
@@ -50,3 +50,6 @@ internal class AlarmEditDraft(initial: Alarm) {
         current = null
     }
 }
+
+internal fun alarmRequestMinutes(explicitHour: Boolean, hour: Int, minute: Int, fallback: Int): Int =
+    if (explicitHour) hour * 60 + minute else (fallback / 60) * 60 + minute
