@@ -6,7 +6,6 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
-import android.text.TextUtils
 import org.fossify.clock.extensions.cancelAlarmClock
 import org.fossify.clock.extensions.forgetSnooze
 import org.fossify.clock.extensions.forgetRecurringSkip
@@ -110,19 +109,15 @@ class DBHelper private constructor(
         }
     }
 
-    fun deleteAlarms(alarms: ArrayList<Alarm>): Unit = synchronized(upcomingAlarmLock) {
-        alarms.filter { it.isEnabled }.forEach {
-            context.cancelAlarmClock(it)
-        }
-
-        val args = TextUtils.join(", ", alarms.map { it.id.toString() })
-        val selection = "$ALARMS_TABLE_NAME.$COL_ID IN ($args)"
-        if (mDb.delete(ALARMS_TABLE_NAME, selection, null) > 0) {
-            alarms.forEach {
-                context.forgetRecurringSkip(it.id)
-                context.forgetSnooze(it.id)
-            }
-        }
+    internal fun deleteAlarmIfUnchanged(expected: Alarm): Boolean = synchronized(upcomingAlarmLock) {
+        val current = getAlarmWithId(expected.id)
+        deleteExactAlarmRow(expected, current, persist = { row ->
+            mDb.delete(ALARMS_TABLE_NAME, "$COL_ID = ?", arrayOf(row.id.toString())) == 1
+        }, onDeleted = { row ->
+            runCatching { context.cancelAlarmClock(row) }
+            runCatching { context.forgetRecurringSkip(row.id) }
+            runCatching { context.forgetSnooze(row.id) }
+        })
     }
 
     fun getAlarmWithId(id: Int) = getAlarms().firstOrNull { it.id == id }
@@ -196,4 +191,16 @@ class DBHelper private constructor(
 
         return alarms
     }
+}
+
+/** Cancel scheduler and preference state only after the same confirmed row has been removed. */
+internal fun deleteExactAlarmRow(
+    expected: Alarm,
+    current: Alarm?,
+    persist: (Alarm) -> Boolean,
+    onDeleted: (Alarm) -> Unit,
+): Boolean {
+    if (expected.id <= 0 || current == null || current != expected || !persist(current)) return false
+    onDeleted(current)
+    return true
 }

@@ -271,17 +271,21 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
             requestPermission = { onResult -> screenActivity.handleFullScreenNotificationsPermission(onResult) },
             applyToggle = {
                 if (!claim()) return@dispatchAlarmToggle
-                val changed = synchronized(upcomingAlarmLock) {
-                    val db = screenActivity.dbHelper
-                    val data = alarmToggleDraft(expected, db.getAlarmWithId(id), isEnabled, getCurrentDayMinutes())
-                        ?: return@synchronized null
-                    if (!db.updateAlarm(data)) return@synchronized null
-                    if (!data.isEnabled) {
-                        screenActivity.cancelAlarmClock(data)
-                        if (data.oneShot) db.deleteAlarms(arrayListOf(data))
+                val changed = runCatching {
+                    synchronized(upcomingAlarmLock) {
+                        val db = screenActivity.dbHelper
+                        val current = db.getAlarmWithId(id)
+                        val data = alarmToggleDraft(expected, current, isEnabled, getCurrentDayMinutes())
+                            ?: return@synchronized null
+                        if (!data.isEnabled && data.oneShot) {
+                            if (current == null || !db.deleteAlarmIfUnchanged(current)) return@synchronized null
+                        } else {
+                            if (!db.updateAlarm(data)) return@synchronized null
+                            if (!data.isEnabled) screenActivity.cancelAlarmClock(data)
+                        }
+                        data
                     }
-                    data
-                }
+                }.getOrNull()
                 if (changed?.isEnabled == true) checkAlarmState(changed)
                 if (changed == null) screenActivity.toast(org.fossify.commons.R.string.unknown_error_occurred)
                 screenActivity.updateWidgets()

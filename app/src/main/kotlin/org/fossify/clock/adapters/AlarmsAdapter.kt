@@ -16,6 +16,7 @@ import org.fossify.clock.databinding.ItemAlarmBinding
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.dbHelper
 import org.fossify.clock.extensions.getFormattedTime
+import org.fossify.clock.extensions.updateWidgets
 import org.fossify.clock.helpers.applyDpadFocusHighlight
 import org.fossify.clock.helpers.dpadPopupMenu
 import org.fossify.clock.interfaces.ToggleAlarmInterface
@@ -30,6 +31,8 @@ import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.clock.extensions.getSelectedDaysString
 import org.fossify.commons.extensions.move
+import org.fossify.commons.extensions.toast
+import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.EVERY_DAY_BIT
 import org.fossify.commons.helpers.SORT_BY_CUSTOM
 import org.fossify.commons.interfaces.ItemMoveCallback
@@ -184,12 +187,8 @@ class AlarmsAdapter(
     }
 
     fun confirmDelete(alarm: Alarm) {
-        ConfirmationDialog(activity) {
-            alarms.remove(alarm)
-            notifyDataSetChanged()
-            activity.dbHelper.deleteAlarms(arrayListOf(alarm))
-            EventBus.getDefault().post(AlarmEvent.Refresh)
-        }
+        val expected = alarm.copy()
+        ConfirmationDialog(activity) { deleteConfirmed(listOf(expected)) }
     }
 
     override fun getItemCount() = alarms.size
@@ -202,20 +201,27 @@ class AlarmsAdapter(
     }
 
     private fun deleteItems() {
-        val alarmsToRemove = ArrayList<Alarm>()
-        val positions = getSelectedItemPositions()
-        getSelectedItems().forEach {
-            alarmsToRemove.add(it)
+        val expected = alarms.filter { it.id in selectedKeys }.map { it.copy() }
+        if (expected.isEmpty()) return
+        ConfirmationDialog(activity) {
+            finishActMode()
+            deleteConfirmed(expected)
         }
-
-        alarms.removeAll(alarmsToRemove)
-        removeSelectedItems(positions)
-        activity.dbHelper.deleteAlarms(alarmsToRemove)
-        EventBus.getDefault().post(AlarmEvent.Refresh)
     }
 
-    private fun getSelectedItems(): ArrayList<Alarm> {
-        return alarms.filter { selectedKeys.contains(it.id) } as ArrayList<Alarm>
+    private fun deleteConfirmed(expected: List<Alarm>) {
+        val app = activity.applicationContext
+        ensureBackgroundThread {
+            val deleted = expected.count { row -> runCatching { app.dbHelper.deleteAlarmIfUnchanged(row) }.getOrDefault(false) }
+            if (deleted > 0) app.updateWidgets()
+            activity.runOnUiThread {
+                // Refresh even if a row changed after confirmation; never remove it optimistically.
+                EventBus.getDefault().post(AlarmEvent.Refresh)
+                if (deleted != expected.size && !activity.isFinishing && !activity.isDestroyed) {
+                    activity.toast(org.fossify.commons.R.string.unknown_error_occurred)
+                }
+            }
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")

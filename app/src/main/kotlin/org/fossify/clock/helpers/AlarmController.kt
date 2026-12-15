@@ -135,9 +135,7 @@ class AlarmController(
             context.cancelAlarmClock(alarm)
             scheduleNextAlarm(alarm)
         } else {
-            context.forgetSnooze(alarm.id)
-            context.cancelAlarmClock(alarm)
-            disableOrDeleteOneTimeAlarm(alarm)
+            return disableOrDeleteOneTimeAlarm(alarm)
         }
         return true
     }
@@ -177,8 +175,7 @@ class AlarmController(
      * Dismisses an alarm that is currently ringing or has just finished ringing.
      *
      * - Stops the alarm sound/vibration service.
-     * - If the alarm is *not* repeating, it is cancelled in the system scheduler and then
-     * disabled or deleted via [disableOrDeleteOneTimeAlarm].
+     * - If the alarm is *not* repeating, it is disabled or deleted and then cancelled in the system scheduler via [disableOrDeleteOneTimeAlarm].
      *
      * @param alarmId The ID of the alarm to dismiss.
      */
@@ -190,8 +187,6 @@ class AlarmController(
             synchronized(upcomingAlarmLock) {
                 val alarm = db.getAlarmWithId(alarmId)
                 if (alarm != null && !alarm.isRecurring()) {
-                    context.forgetSnooze(alarmId)
-                    context.cancelAlarmClock(alarm)
                     disableOrDeleteOneTimeAlarm(alarm)
                 }
             }
@@ -243,17 +238,19 @@ class AlarmController(
      *
      * @param alarm The one-time alarm to disable or delete. Must not be repeating.
      */
-    private fun disableOrDeleteOneTimeAlarm(alarm: Alarm) {
-        require(!alarm.isRecurring()) {
-            "Alarm ${alarm.id} is repeating but was passed to disableOrDeleteOneTimeAlarm()"
-        }
-
-        if (alarm.oneShot) {
-            alarm.isEnabled = false
-            db.deleteAlarms(arrayListOf(alarm))
-        } else {
-            db.updateAlarmEnabledState(alarm.id, false)
-        }
+    private fun disableOrDeleteOneTimeAlarm(alarm: Alarm): Boolean {
+        require(!alarm.isRecurring())
+        val saved = runCatching {
+            if (alarm.oneShot) {
+                db.deleteAlarmIfUnchanged(alarm)
+            } else {
+                db.updateAlarmEnabledState(alarm.id, false).also { updated ->
+                    if (updated) context.cancelAlarmClock(alarm)
+                }
+            }
+        }.getOrDefault(false)
+        if (!saved) context.toast(org.fossify.commons.R.string.unknown_error_occurred)
+        return saved
     }
 
     private fun scheduleNextAlarm(alarm: Alarm, showToast: Boolean = false) {
