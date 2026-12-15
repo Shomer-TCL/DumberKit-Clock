@@ -49,7 +49,7 @@ class MyDigitalTimeWidgetProvider : AppWidgetProvider() {
             try {
                 val installed = manager.getAppWidgetIds(component)
                 tickets.forEach { (id, ticket) ->
-                    if (!widgetUpdates.shouldPublish(id, ticket, installed)) return@forEach
+                    if (!widgetUpdates.shouldPublish(id, ticket, installed) || nextAlarm == null) return@forEach
                     RemoteViews(app.packageName, R.layout.widget_digital).apply {
                         updateTexts(app, this, nextAlarm)
                         updateColors(app, this)

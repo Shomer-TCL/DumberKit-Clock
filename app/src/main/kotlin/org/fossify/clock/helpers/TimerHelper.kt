@@ -14,9 +14,9 @@ class TimerHelper(val context: Context) {
         private val io = Executors.newSingleThreadExecutor()
     }
 
-    fun getTimers(callback: (timers: List<Timer>) -> Unit) {
+    fun readTimers(callback: (Result<List<Timer>>) -> Unit) {
         io.execute {
-            callback.invoke(timerDao.getTimers())
+            callback(runCatching { timerDao.getTimers() })
         }
     }
 

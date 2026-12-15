@@ -330,40 +330,36 @@ fun Context.getFormattedTime(
     }
 }
 
-fun Context.getClosestEnabledAlarmString(callback: (result: String) -> Unit) {
+/** Null means unavailable; an empty string means the read found no upcoming alarm. */
+fun Context.getClosestEnabledAlarmString(callback: (result: String?) -> Unit) {
     getEnabledAlarms { enabledAlarms ->
-        if (enabledAlarms.isNullOrEmpty()) {
-            callback("")
-            return@getEnabledAlarms
+        val summary = alarmSummaryText(enabledAlarms) { alarms ->
+            val now = Calendar.getInstance()
+            val closestAlarmTime = alarms
+                .mapNotNull { alarm ->
+                    val snooze = snoozedAlarmTime(alarm, now.timeInMillis)
+                    if (snooze == null) nextUnskippedAlarmTime(alarm, now)
+                    else (now.clone() as Calendar).apply { timeInMillis = snooze }
+                }
+                .filter { it > now }
+                .minOrNull() ?: return@alarmSummaryText ""
+            val dayOfWeekIndex = (closestAlarmTime.get(Calendar.DAY_OF_WEEK) + 5) % 7
+            val dayOfWeek = resources.getStringArray(org.fossify.commons.R.array.week_days_short)[dayOfWeekIndex]
+            val pattern = if (config.use24HourFormat) FORMAT_24H else FORMAT_12H
+            val formattedTime = SimpleDateFormat(pattern, Locale.getDefault()).format(closestAlarmTime.time)
+            "$dayOfWeek $formattedTime"
         }
+        callback(summary)
+    }
+}
 
-        val now = Calendar.getInstance()
-        val nextAlarmList = enabledAlarms
-            .mapNotNull { alarm ->
-                val snooze = snoozedAlarmTime(alarm, now.timeInMillis)
-                if (snooze == null) nextUnskippedAlarmTime(alarm, now)
-                else (now.clone() as Calendar).apply { timeInMillis = snooze }
-            }
-            .filter { it > now }
-
-        val closestAlarmTime = nextAlarmList.minOrNull()
-        if (closestAlarmTime == null) {
-            callback("")
-            return@getEnabledAlarms
-        }
-
-        val dayOfWeekIndex = (closestAlarmTime.get(Calendar.DAY_OF_WEEK) + 5) % 7
-        val dayOfWeek =
-            resources.getStringArray(org.fossify.commons.R.array.week_days_short)[dayOfWeekIndex]
-        val pattern = if (config.use24HourFormat) {
-            FORMAT_24H
-        } else {
-            FORMAT_12H
-        }
-
-        val formattedTime =
-            SimpleDateFormat(pattern, Locale.getDefault()).format(closestAlarmTime.time)
-        callback("$dayOfWeek $formattedTime")
+internal fun <T> alarmSummaryText(rows: List<T>?, summarize: (List<T>) -> String): String? = when {
+    rows == null -> null
+    rows.isEmpty() -> ""
+    else -> try {
+        summarize(rows)
+    } catch (_: Exception) {
+        null
     }
 }
 

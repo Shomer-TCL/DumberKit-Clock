@@ -19,6 +19,7 @@ import org.fossify.clock.extensions.getOpenTimerTabIntent
 import org.fossify.clock.extensions.timerHelper
 import org.fossify.clock.helpers.INVALID_TIMER_ID
 import org.fossify.clock.helpers.TIMER_RUNNING_NOTIFICATION_ID
+import org.fossify.clock.models.Timer
 import org.fossify.clock.models.TimerEvent
 import org.fossify.clock.models.TimerState
 import org.fossify.commons.extensions.notificationManager
@@ -48,7 +49,7 @@ class TimerService : Service() {
             TIMER_RUNNING_NOTIFICATION_ID,
             notification(
                 title = getString(R.string.app_name),
-                contentText = getString(R.string.timers_notification_msg),
+                contentText = getString(R.string.timer),
                 firstRunningTimerId = INVALID_TIMER_ID
             )
         )
@@ -62,10 +63,15 @@ class TimerService : Service() {
 
     private fun updateNotification() {
         val request = updates.begin() ?: return
-        timerHelper.getTimers { timers ->
-            val running = timers.filter { it.state is TimerState.Running }
+        timerHelper.readTimers { result ->
             mainHandler.post {
                 if (!updates.isCurrent(request)) return@post
+                if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    stopService()
+                    return@post
+                }
+                // An unavailable snapshot is not proof the last running timer disappeared.
+                val running = timerNotificationRows(result) ?: return@post
                 val firstTimer = running.firstOrNull()
                 val firstTimerId = firstTimer?.id
                 val firstState = firstTimer?.state as? TimerState.Running
@@ -139,10 +145,7 @@ class TimerService : Service() {
             .setChannelId(channelId)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
-        if (firstRunningTimerId != INVALID_TIMER_ID) {
-            builder.setContentIntent(this.getOpenTimerTabIntent(firstRunningTimerId))
-        }
-
+        builder.setContentIntent(getOpenTimerTabIntent(firstRunningTimerId))
         builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         return builder.build()
     }
@@ -160,3 +163,6 @@ fun startTimerService(context: Context, stillNeeded: () -> Boolean) {
 }
 
 object TimerStopService
+
+internal fun timerNotificationRows(result: Result<List<Timer>>): List<Timer>? =
+    result.getOrNull()?.filter { (it.id ?: 0) > 0 && it.state is TimerState.Running }

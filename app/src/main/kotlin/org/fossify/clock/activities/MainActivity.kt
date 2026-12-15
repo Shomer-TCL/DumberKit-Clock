@@ -520,7 +520,8 @@ class MainActivity : SimpleActivity() {
         }
 
         val request = homeTimerRequests.begin()
-        timerHelper.getTimers { timers ->
+        timerHelper.readTimers { result ->
+            val timers = result.getOrNull() ?: return@readTimers
             val remaining = timers.mapNotNull {
                 when (val state = it.state) {
                     is TimerState.Running -> state.tick
@@ -542,7 +543,7 @@ class MainActivity : SimpleActivity() {
         val request = homeAlarmRequests.begin()
         getClosestEnabledAlarmString { nextAlarm ->
             runOnUiThread {
-                if (showingHome && homeResumed && homeAlarmRequests.isCurrent(request)) {
+                if (nextAlarm != null && showingHome && homeResumed && homeAlarmRequests.isCurrent(request)) {
                     binding.homeAlarmStatus.text = nextAlarm
                 }
             }

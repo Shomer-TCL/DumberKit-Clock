@@ -134,7 +134,7 @@ class ClockFragment : Fragment(), DpadScreen {
         if (activeView !== screen.root) return
         val request = alarmSummaryRequests.begin()
         safeContext.getClosestEnabledAlarmString { nextAlarm ->
-            if (view !== screen.root || !alarmSummaryRequests.isCurrent(request)) {
+            if (nextAlarm == null || view !== screen.root || !alarmSummaryRequests.isCurrent(request)) {
                 return@getClosestEnabledAlarmString
             }
             screen.apply {

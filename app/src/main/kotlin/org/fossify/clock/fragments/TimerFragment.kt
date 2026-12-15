@@ -148,7 +148,8 @@ class TimerFragment : Fragment(), DpadScreen {
         val settings = screenActivity.config
         val sort = settings.timerSort
         val custom = settings.timersCustomSorting
-        screenActivity.timerHelper.getTimers { timers ->
+        screenActivity.timerHelper.readTimers { result ->
+            val timers = result.getOrNull() ?: return@readTimers
             val sorted = when (sort) {
                 SORT_BY_TIMER_DURATION -> timers.sortedBy { it.seconds }
                 SORT_BY_DATE_CREATED -> timers.sortedBy { it.id }

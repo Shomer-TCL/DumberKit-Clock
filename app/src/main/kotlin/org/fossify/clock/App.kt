@@ -270,8 +270,8 @@ class App : FossifyApp(), LifecycleObserver {
 
     @OnLifecycleEvent(Lifecycle.Event.ON_STOP)
     private fun onAppBackgrounded() {
-        timerHelper.getTimers { timers ->
-            if (timers.any { it.state is TimerState.Running }) {
+        timerHelper.readTimers { result ->
+            if (result.getOrNull()?.any { it.state is TimerState.Running } == true) {
                 startTimerService(this) {
                     !ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
                 }
@@ -286,7 +286,8 @@ class App : FossifyApp(), LifecycleObserver {
     private fun onAppForegrounded() {
         EventBus.getDefault().post(TimerStopService)
         val requestedAt = timerCommandVersion
-        timerHelper.getTimers { timers ->
+        timerHelper.readTimers { result ->
+            val timers = result.getOrNull() ?: return@readTimers
             timerMain.post {
                 // If an action arrived while reading, get a fresh snapshot after its ordered write.
                 restoreTimers(timers, requestedAt)
@@ -299,7 +300,10 @@ class App : FossifyApp(), LifecycleObserver {
         if (!ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         if (requestedAt != timerCommandVersion) {
             val retryAt = timerCommandVersion
-            timerHelper.getTimers { fresh -> timerMain.post { restoreTimers(fresh, retryAt) } }
+            timerHelper.readTimers { result ->
+                val fresh = result.getOrNull() ?: return@readTimers
+                timerMain.post { restoreTimers(fresh, retryAt) }
+            }
             return
         }
         for (timer in timers) {

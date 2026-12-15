@@ -305,12 +305,19 @@ class IntentHandlerActivity : SimpleActivity() {
     private fun Intent.dismissTimer() {
         val uri = data
         if (uri == null) {
-            timerHelper.getTimers {
-                it.filter { it.state == TimerState.Finished }.forEach {
-                    getHideTimerPendingIntent(it.id!!).send()
+            timerHelper.readTimers { result ->
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val timers = result.getOrNull()
+                    if (timers == null) {
+                        toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    } else {
+                        timers.filter { it.state == TimerState.Finished }.mapNotNull { it.id }.forEach { id ->
+                            EventBus.getDefault().post(TimerEvent.DismissFinished(id))
+                        }
+                    }
+                    finish()
                 }
-                EventBus.getDefault().post(TimerEvent.Refresh)
-                finish()
             }
             return
         } else if (uri.scheme == URI_SCHEME) {
