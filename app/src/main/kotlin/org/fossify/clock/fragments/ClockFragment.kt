@@ -23,24 +23,21 @@ import org.fossify.clock.extensions.colorCompoundDrawable
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.getAllTimeZonesModified
 import org.fossify.clock.extensions.getClosestEnabledAlarmString
-import org.fossify.clock.extensions.getFormattedDate
 import org.fossify.clock.helpers.FORMAT_12H_WITH_SECONDS
 import org.fossify.clock.helpers.FORMAT_24H_WITH_SECONDS
-import org.fossify.clock.helpers.getPassedSeconds
+import org.fossify.clock.helpers.WorldClockDisplaySnapshot
 import org.fossify.clock.models.MyTimeZone
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.updateTextColors
-import java.util.Calendar
 import java.util.TimeZone
 import java.util.Locale
 
 class ClockFragment : Fragment(), DpadScreen {
     private val ONE_SECOND = 1000L
 
-    private var passedSeconds = 0
-    private var calendar = Calendar.getInstance()
+    private var displayedMinute: WorldClockDisplaySnapshot.MinuteKey? = null
     private val updateHandler = Handler(Looper.getMainLooper())
     private val alarmSummaryRequests = AlarmSummaryRequests()
 
@@ -62,11 +59,6 @@ class ClockFragment : Fragment(), DpadScreen {
         val safeContext = context ?: return
         binding.clockDate.setTextColor(safeContext.getProperTextColor())
         binding.clockTimeZone.setTextColor(safeContext.getProperTextColor())
-        updateOwnTimeZoneTitle()
-    }
-
-    private fun updateOwnTimeZoneTitle() {
-        binding.clockTimeZone.text = ownTimeZoneTitle(TimeZone.getDefault(), System.currentTimeMillis())
     }
 
     override fun onPause() {
@@ -75,12 +67,10 @@ class ClockFragment : Fragment(), DpadScreen {
     }
 
     private fun setupDateTime() {
-        calendar = Calendar.getInstance()
-        passedSeconds = getPassedSeconds()
-        updateCurrentTime()
-        updateDate()
+        displayedMinute = null
         updateAlarm()
         setupViews()
+        updateCurrentTime()
     }
 
     private fun setupViews() {
@@ -107,29 +97,14 @@ class ClockFragment : Fragment(), DpadScreen {
     }
 
     private fun updateCurrentTime() {
-        val hours = (passedSeconds / 3600) % 24
-        val minutes = (passedSeconds / 60) % 60
-        val seconds = passedSeconds % 60
-        if (seconds == 0) {
-            if (hours == 0 && minutes == 0) {
-                updateDate()
-            }
-
-            // The system may change zone or DST offset while this screen remains visible.
-            updateOwnTimeZoneTitle()
-            (binding.timeZonesList.adapter as? TimeZonesAdapter)?.updateTimes()
+        val zone = TimeZone.getDefault()
+        val snapshot = WorldClockDisplaySnapshot(System.currentTimeMillis(), zone)
+        if (snapshot.minuteKey != displayedMinute) {
+            displayedMinute = snapshot.minuteKey
+            binding.clockTimeZone.text = ownTimeZoneTitle(zone, snapshot.epochMs)
+            (binding.timeZonesList.adapter as? TimeZonesAdapter)?.updateTimes(snapshot)
         }
-
-        updateHandler.postDelayed({
-            passedSeconds++
-            updateCurrentTime()
-        }, ONE_SECOND)
-    }
-
-    private fun updateDate() {
-        calendar = Calendar.getInstance()
-        val formattedDate = requireContext().getFormattedDate(calendar)
-        (binding.timeZonesList.adapter as? TimeZonesAdapter)?.todayDateString = formattedDate
+        updateHandler.postDelayed({ updateCurrentTime() }, ONE_SECOND)
     }
 
     fun updateAlarm() {

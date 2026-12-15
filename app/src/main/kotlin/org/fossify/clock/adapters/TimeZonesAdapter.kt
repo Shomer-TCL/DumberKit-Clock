@@ -11,19 +11,19 @@ import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.getFormattedDate
 import org.fossify.clock.extensions.getFormattedTime
 import org.fossify.clock.helpers.applyDpadFocusHighlight
+import org.fossify.clock.helpers.WorldClockDisplaySnapshot
 import org.fossify.clock.models.MyTimeZone
 import org.fossify.commons.adapters.MyRecyclerViewAdapter
 import org.fossify.commons.extensions.beGone
 import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.views.MyRecyclerView
 import java.util.Calendar
-import java.util.Date
 import java.util.TimeZone
 
 class TimeZonesAdapter(activity: SimpleActivity, var timeZones: ArrayList<MyTimeZone>, recyclerView: MyRecyclerView, itemClick: (Any) -> Unit) :
     MyRecyclerViewAdapter(activity, recyclerView, itemClick) {
 
-    var todayDateString = activity.getFormattedDate(Calendar.getInstance())
+    private var display = WorldClockDisplaySnapshot(System.currentTimeMillis(), TimeZone.getDefault())
 
     init {
         setupDragListener(true)
@@ -98,7 +98,8 @@ class TimeZonesAdapter(activity: SimpleActivity, var timeZones: ArrayList<MyTime
     }
 
     @SuppressLint("NotifyDataSetChanged")
-    fun updateTimes() {
+    fun updateTimes(snapshot: WorldClockDisplaySnapshot) {
+        display = snapshot
         notifyDataSetChanged()
     }
 
@@ -123,13 +124,9 @@ class TimeZonesAdapter(activity: SimpleActivity, var timeZones: ArrayList<MyTime
 
     private fun setupView(view: View, timeZone: MyTimeZone) {
         val currTimeZone = TimeZone.getTimeZone(timeZone.zoneName)
-        val calendar = Calendar.getInstance(currTimeZone)
-        var offset = calendar.timeZone.rawOffset
-        val isDaylightSavingActive = currTimeZone.inDaylightTime(Date())
-        if (isDaylightSavingActive) {
-            offset += currTimeZone.dstSavings
-        }
-        val passedSeconds = ((calendar.timeInMillis + offset) / 1000).toInt()
+        val snapshot = display
+        val calendar = Calendar.getInstance(currTimeZone).apply { timeInMillis = snapshot.epochMs }
+        val passedSeconds = ((snapshot.epochMs + currTimeZone.getOffset(snapshot.epochMs)) / 1000).toInt()
         val formattedTime = activity.getFormattedTime(passedSeconds, false, false)
         val formattedDate = activity.getFormattedDate(calendar)
 
@@ -143,7 +140,7 @@ class TimeZonesAdapter(activity: SimpleActivity, var timeZones: ArrayList<MyTime
             timeZoneTime.text = formattedTime
             timeZoneTime.setTextColor(textColor)
 
-            if (formattedDate != todayDateString) {
+            if (snapshot.needsDateBadge(currTimeZone)) {
                 timeZoneDate.beVisible()
                 timeZoneDate.text = formattedDate
                 timeZoneDate.setTextColor(textColor)
