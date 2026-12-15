@@ -8,6 +8,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.text.TextUtils
 import org.fossify.clock.extensions.cancelAlarmClock
+import org.fossify.clock.extensions.forgetSnooze
 import org.fossify.clock.extensions.forgetRecurringSkip
 import org.fossify.clock.extensions.upcomingAlarmLock
 import org.fossify.clock.extensions.createNewAlarm
@@ -89,7 +90,10 @@ class DBHelper private constructor(
         val values = fillAlarmContentValues(alarm)
         val selection = "$COL_ID = ?"
         (mDb.update(ALARMS_TABLE_NAME, values, selection, selectionArgs) == 1).also { updated ->
-            if (updated) context.forgetRecurringSkip(alarm.id)
+            if (updated) {
+                context.forgetRecurringSkip(alarm.id)
+                context.forgetSnooze(alarm.id)
+            }
         }
     }
 
@@ -99,7 +103,10 @@ class DBHelper private constructor(
         values.put(COL_IS_ENABLED, isEnabled)
         val selection = "$COL_ID = ?"
         (mDb.update(ALARMS_TABLE_NAME, values, selection, selectionArgs) == 1).also { updated ->
-            if (updated) context.forgetRecurringSkip(id)
+            if (updated) {
+                context.forgetRecurringSkip(id)
+                context.forgetSnooze(id)
+            }
         }
     }
 
@@ -111,7 +118,10 @@ class DBHelper private constructor(
         val args = TextUtils.join(", ", alarms.map { it.id.toString() })
         val selection = "$ALARMS_TABLE_NAME.$COL_ID IN ($args)"
         if (mDb.delete(ALARMS_TABLE_NAME, selection, null) > 0) {
-            alarms.forEach { context.forgetRecurringSkip(it.id) }
+            alarms.forEach {
+                context.forgetRecurringSkip(it.id)
+                context.forgetSnooze(it.id)
+            }
         }
     }
 

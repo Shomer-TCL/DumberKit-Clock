@@ -11,7 +11,6 @@ import org.fossify.clock.dialogs.EditAlarmDialog
 import org.fossify.clock.dialogs.EditTimerDialog
 import org.fossify.clock.dialogs.SelectAlarmDialog
 import org.fossify.clock.extensions.alarmController
-import org.fossify.clock.extensions.alarmManager
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.createNewAlarm
 import org.fossify.clock.extensions.createNewTimer
@@ -23,6 +22,7 @@ import org.fossify.clock.extensions.timerHelper
 import org.fossify.clock.extensions.upcomingAlarmLock
 import org.fossify.clock.helpers.DEFAULT_ALARM_MINUTES
 import org.fossify.clock.helpers.alarmRequestMinutes
+import org.fossify.clock.helpers.matchesAlarmClockTime
 import org.fossify.clock.helpers.TODAY_BIT
 import org.fossify.clock.helpers.TOMORROW_BIT
 import org.fossify.clock.helpers.getBitsForCalendarDays
@@ -43,7 +43,6 @@ import org.fossify.commons.helpers.SILENT
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.models.AlarmSound
 import org.greenrobot.eventbus.EventBus
-import java.util.concurrent.TimeUnit
 
 class IntentHandlerActivity : SimpleActivity() {
     companion object {
@@ -258,46 +257,18 @@ class IntentHandlerActivity : SimpleActivity() {
             if (searchMode != null) {
                 when (searchMode) {
                     AlarmClock.ALARM_SEARCH_MODE_TIME -> {
-                        if (hasExtra(AlarmClock.EXTRA_HOUR)) {
-                            val hour = getIntExtra(AlarmClock.EXTRA_HOUR, -1).coerceIn(0, 23)
-                            alarms = alarms.filter {
-                                it.timeInMinutes / 60 == hour || it.timeInMinutes / 60 == hour + 12
-                            }
-                        }
-                        if (hasExtra(AlarmClock.EXTRA_MINUTES)) {
-                            val minute = getIntExtra(AlarmClock.EXTRA_MINUTES, -1).coerceIn(0, 59)
-                            alarms = alarms.filter { it.timeInMinutes % 60 == minute }
-                        }
-                        if (hasExtra(AlarmClock.EXTRA_IS_PM)) {
-                            val isPm = getBooleanExtra(AlarmClock.EXTRA_IS_PM, false)
-                            alarms = alarms.filter {
-                                val hour = it.timeInMinutes / 60
-                                if (isPm) {
-                                    hour in 12..23
-                                } else {
-                                    hour in 0..11
-                                }
-                            }
-                        }
+                        val hour = if (hasExtra(AlarmClock.EXTRA_HOUR)) getIntExtra(AlarmClock.EXTRA_HOUR, -1) else null
+                        val minute = if (hasExtra(AlarmClock.EXTRA_MINUTES)) getIntExtra(AlarmClock.EXTRA_MINUTES, -1) else null
+                        val pm = if (hasExtra(AlarmClock.EXTRA_IS_PM)) getBooleanExtra(AlarmClock.EXTRA_IS_PM, false) else null
+                        alarms = alarms.filter { matchesAlarmClockTime(it.timeInMinutes, hour, minute, pm) }
                     }
 
                     AlarmClock.ALARM_SEARCH_MODE_NEXT -> {
-                        val next = alarmManager.nextAlarmClock
-                        val timeInMinutes =
-                            TimeUnit.MILLISECONDS.toMinutes(next.triggerTime).toInt()
-                        val dayBitToLookFor = if (timeInMinutes <= getCurrentDayMinutes()) {
-                            getTomorrowBit()
-                        } else {
-                            getTodayBit()
+                        ensureBackgroundThread {
+                            alarmController.nextAppAlarm()?.let(alarmController::skipExpectedAlarm)
+                            runOnUiThread { finish() }
                         }
-                        val dayToLookFor = if (timeInMinutes <= getCurrentDayMinutes()) {
-                            TOMORROW_BIT
-                        } else {
-                            TODAY_BIT
-                        }
-                        alarms = alarms.filter {
-                            it.timeInMinutes == timeInMinutes && (it.days.isBitSet(dayBitToLookFor) || it.days == dayToLookFor)
-                        }
+                        return
                     }
 
                     AlarmClock.ALARM_SEARCH_MODE_LABEL -> {

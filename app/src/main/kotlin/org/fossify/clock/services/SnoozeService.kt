@@ -8,7 +8,7 @@ import org.fossify.clock.helpers.ALARM_ID
 
 class SnoozeService : IntentService("Snooze") {
     override fun onHandleIntent(intent: Intent?) {
-        val id = intent!!.getIntExtra(ALARM_ID, -1)
-        alarmController.snoozeAlarm(id, config.snoozeTime)
+        val id = intent?.getIntExtra(ALARM_ID, -1) ?: return
+        if (id > 0) alarmController.snoozeAlarm(id, config.snoozeTime.coerceAtLeast(1))
     }
 }

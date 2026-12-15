@@ -39,6 +39,7 @@ import org.fossify.clock.helpers.applyDpadFocusHighlight
 import org.fossify.clock.helpers.applyTouchInputSetting
 import org.fossify.clock.helpers.assessAlarmReadiness
 import org.fossify.clock.helpers.dpadCompactTopBar
+import org.fossify.clock.helpers.snoozeMinutesFromPicker
 import org.fossify.clock.models.AlarmTimerBackup
 import org.fossify.clock.models.AlarmEvent
 import org.fossify.clock.models.TimerEvent
@@ -395,7 +396,7 @@ class SettingsActivity : SimpleActivity() {
                 curSeconds = config.snoozeTime * MINUTE_SECONDS,
                 isSnoozePicker = true
             ) {
-                config.snoozeTime = it / MINUTE_SECONDS
+                config.snoozeTime = snoozeMinutesFromPicker(it)
                 updateSnoozeText()
             }
         }

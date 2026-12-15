@@ -193,7 +193,6 @@ fun Context.showRemainingTimeMessage(triggerInMillis: Long) {
 
 internal fun Context.setupAlarmClock(alarm: Alarm, triggerTimeMillis: Long): AlarmRegistration {
     val result = synchronized(upcomingAlarmLock) {
-        runCatching { retireUpcomingAlarm(alarm.id) }
         registerAlarmAndNotice(
             registerAlarm = {
                 AlarmManagerCompat.setAlarmClock(
@@ -204,6 +203,7 @@ internal fun Context.setupAlarmClock(alarm: Alarm, triggerTimeMillis: Long): Ala
                 )
             },
             registerNotice = {
+                runCatching { retireUpcomingAlarm(alarm.id) }
                 // Keep the existing optional skip notification timing.
                 val dismissalTriggerTime =
                     if (triggerTimeMillis - System.currentTimeMillis() < 10.minutes.inWholeMilliseconds) {
@@ -385,7 +385,11 @@ fun Context.getClosestEnabledAlarmString(callback: (result: String) -> Unit) {
 
         val now = Calendar.getInstance()
         val nextAlarmList = enabledAlarms
-            .mapNotNull { nextUnskippedAlarmTime(it, now) }
+            .mapNotNull { alarm ->
+                val snooze = snoozedAlarmTime(alarm, now.timeInMillis)
+                if (snooze == null) nextUnskippedAlarmTime(alarm, now)
+                else (now.clone() as Calendar).apply { timeInMillis = snooze }
+            }
             .filter { it > now }
 
         val closestAlarmTime = nextAlarmList.minOrNull()

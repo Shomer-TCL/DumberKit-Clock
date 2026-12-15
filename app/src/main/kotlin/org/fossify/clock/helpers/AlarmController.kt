@@ -3,8 +3,16 @@ package org.fossify.clock.helpers
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import org.fossify.clock.R
 import org.fossify.clock.extensions.cancelAlarmClock
+import org.fossify.clock.extensions.forgetSnooze
+import org.fossify.clock.extensions.rememberSnooze
+import org.fossify.clock.extensions.snoozedAlarmTime
+import org.fossify.commons.extensions.toast
 import org.fossify.clock.extensions.eligibleUpcomingAlarm
+import org.fossify.clock.extensions.noticeSignature
 import org.fossify.clock.extensions.nextUnskippedAlarmTime
 import org.fossify.clock.extensions.rememberRecurringSkip
 import org.fossify.clock.extensions.registeredUpcomingAlarmTime
@@ -36,11 +44,7 @@ class AlarmController(
      * and potentially upcoming alarms for today depending on the logic in `scheduleNextOccurrence`.
      */
     fun rescheduleEnabledAlarms() {
-        db.getEnabledAlarms().forEach {
-            if (!it.isToday() || it.timeInMinutes > getCurrentDayMinutes()) {
-                scheduleNextOccurrence(it, false)
-            }
-        }
+        db.getEnabledAlarms().forEach { scheduleNextOccurrence(it, false) }
     }
 
     /**
@@ -69,7 +73,8 @@ class AlarmController(
             val skipped = synchronized(upcomingAlarmLock) {
                 val alarm = db.getAlarmWithId(alarmId)?.takeIf { it.isEnabled } ?: return@synchronized false
                 val trigger = if (alarm.isRecurring()) {
-                    context.registeredUpcomingAlarmTime(alarm)
+                    context.snoozedAlarmTime(alarm, System.currentTimeMillis())
+                        ?: context.registeredUpcomingAlarmTime(alarm)
                         ?: context.nextUnskippedAlarmTime(alarm)?.timeInMillis
                 } else {
                     null
@@ -89,13 +94,42 @@ class AlarmController(
         return skipped
     }
 
+    internal fun nextAppAlarm(): UpcomingAppAlarm? = synchronized(upcomingAlarmLock) {
+        val now = Calendar.getInstance()
+        val entries = db.getEnabledAlarms().mapNotNull { alarm ->
+            currentTrigger(alarm, now)?.let { UpcomingAppAlarm(alarm.id, it, alarm.noticeSignature()) }
+        }
+        earliestAppAlarm(entries, now.timeInMillis)
+    }
+
+    internal fun skipExpectedAlarm(expected: UpcomingAppAlarm) {
+        val skipped = synchronized(upcomingAlarmLock) {
+            val alarm = db.getAlarmWithId(expected.id)?.takeIf { it.isEnabled } ?: return@synchronized false
+            if (expected.signature != alarm.noticeSignature() || expected.trigger != currentTrigger(alarm, Calendar.getInstance())) {
+                return@synchronized false
+            }
+            skipAlarm(alarm, expected.trigger)
+        }
+        if (skipped) notifyObservers()
+    }
+
+    private fun currentTrigger(alarm: Alarm, now: Calendar): Long? = futureAlarmTrigger(
+        alarm.timeInMinutes,
+        context.snoozedAlarmTime(alarm, now.timeInMillis)
+            ?: context.registeredUpcomingAlarmTime(alarm)
+            ?: context.nextUnskippedAlarmTime(alarm, now)?.timeInMillis,
+        now.timeInMillis,
+    )
+
     private fun skipAlarm(alarm: Alarm, triggerMillis: Long?): Boolean {
         if (alarm.isRecurring()) {
             // Save the occurrence first. If storage fails, leave the existing alarm alone.
             if (triggerMillis == null || !context.rememberRecurringSkip(alarm, triggerMillis)) return false
+            context.forgetSnooze(alarm.id)
             context.cancelAlarmClock(alarm)
             scheduleNextAlarm(alarm)
         } else {
+            context.forgetSnooze(alarm.id)
             context.cancelAlarmClock(alarm)
             disableOrDeleteOneTimeAlarm(alarm)
         }
@@ -111,14 +145,19 @@ class AlarmController(
      */
     fun onAlarmTriggered(alarmId: Int) {
         ensureBackgroundThread {
-            // Reschedule the next occurrence right away
-            val alarm = db.getAlarmWithId(alarmId) ?: return@ensureBackgroundThread
-            if (alarm.isRecurring()) {
-                scheduleNextOccurrence(alarm)
+            val alarm = synchronized(upcomingAlarmLock) {
+                val current = db.getAlarmWithId(alarmId)?.takeIf { it.isEnabled } ?: return@synchronized null
+                // A concurrently accepted snooze owns the next alert, not the already-dispatched old occurrence.
+                if (context.snoozedAlarmTime(current, System.currentTimeMillis()) != null) return@synchronized null
+                context.forgetSnooze(alarmId)
+                if (current.isRecurring()) scheduleNextAlarm(current)
+                current
+            }
+            if (alarm != null) {
+                sendIntentToService(AlarmService.ACTION_START_ALARM, alarm.id)
+                if (alarm.isRecurring()) notifyObservers()
             }
         }
-
-        sendIntentToService(AlarmService.ACTION_START_ALARM, alarmId)
     }
 
     /**
@@ -142,14 +181,14 @@ class AlarmController(
         bus.post(AlarmEvent.Stopped(alarmId))
 
         ensureBackgroundThread {
-            val alarm = db.getAlarmWithId(alarmId)
-
-            // We don't reschedule alarms here.
-            if (alarm != null && !alarm.isRecurring()) {
-                context.cancelAlarmClock(alarm)
-                disableOrDeleteOneTimeAlarm(alarm)
+            synchronized(upcomingAlarmLock) {
+                val alarm = db.getAlarmWithId(alarmId)
+                if (alarm != null && !alarm.isRecurring()) {
+                    context.forgetSnooze(alarmId)
+                    context.cancelAlarmClock(alarm)
+                    disableOrDeleteOneTimeAlarm(alarm)
+                }
             }
-
             notifyObservers()
         }
     }
@@ -164,22 +203,30 @@ class AlarmController(
      * @param alarmId The ID of the alarm to snooze.
      * @param snoozeMinutes The number of minutes from now until the alarm should ring again.
      */
-    fun snoozeAlarm(alarmId: Int, snoozeMinutes: Int) {
-        sendIntentToService(AlarmService.ACTION_STOP_ALARM, alarmId)
-        bus.post(AlarmEvent.Stopped(alarmId))
-
+    fun snoozeAlarm(alarmId: Int, snoozeMinutes: Int, onResult: (Boolean) -> Unit = {}) {
         ensureBackgroundThread {
-            val alarm = db.getAlarmWithId(alarmId)
-            // TODO: This works but it is very rudimentary. Snoozed alarms are not being tracked.
-            if (alarm != null) {
-                val triggerTimeMillis = Calendar.getInstance()
-                    .apply { add(Calendar.MINUTE, snoozeMinutes) }
-                    .timeInMillis
-
-                context.setupAlarmClock(alarm = alarm, triggerTimeMillis = triggerTimeMillis)
+            val succeeded = synchronized(upcomingAlarmLock) {
+                val alarm = db.getAlarmWithId(alarmId)?.takeIf { it.isEnabled } ?: return@synchronized false
+                val now = System.currentTimeMillis()
+                val trigger = snoozeTrigger(now, snoozeMinutes) ?: return@synchronized false
+                val previous = context.snoozedAlarmTime(alarm, now)
+                if (!context.rememberSnooze(alarm, trigger)) {
+                    context.toast(R.string.dpad_alarm_schedule_failed)
+                    return@synchronized false
+                }
+                if (context.setupAlarmClock(alarm, trigger) == AlarmRegistration.FAILED) {
+                    if (previous == null) context.forgetSnooze(alarmId) else context.rememberSnooze(alarm, previous)
+                    false
+                } else {
+                    true
+                }
             }
-
-            notifyObservers()
+            if (succeeded) {
+                sendIntentToService(AlarmService.ACTION_STOP_ALARM, alarmId)
+                bus.post(AlarmEvent.Stopped(alarmId))
+                notifyObservers()
+            }
+            Handler(Looper.getMainLooper()).post { onResult(succeeded) }
         }
     }
 
@@ -207,10 +254,11 @@ class AlarmController(
         val (triggerTimeMillis, registration) = synchronized(upcomingAlarmLock) {
             val current = db.getAlarmWithId(alarm.id) ?: return
             if (!current.isEnabled || current != alarm) return
+            val now = System.currentTimeMillis()
             val trigger = futureAlarmTrigger(
                 current.timeInMinutes,
-                context.nextUnskippedAlarmTime(current)?.timeInMillis,
-                System.currentTimeMillis(),
+                context.snoozedAlarmTime(current, now) ?: context.nextUnskippedAlarmTime(current)?.timeInMillis,
+                now,
             ) ?: return
             trigger to context.setupAlarmClock(alarm = current, triggerTimeMillis = trigger)
         }

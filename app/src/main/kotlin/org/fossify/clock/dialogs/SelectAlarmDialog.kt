@@ -4,6 +4,7 @@ import android.view.ViewGroup
 import android.widget.RadioGroup
 import androidx.appcompat.app.AlertDialog
 import org.fossify.clock.databinding.DialogSelectAlarmBinding
+import org.fossify.clock.extensions.getFormattedTime
 import org.fossify.clock.databinding.ItemRadioButtonBinding
 import org.fossify.clock.models.Alarm
 import org.fossify.commons.activities.BaseSimpleActivity
@@ -17,12 +18,13 @@ class SelectAlarmDialog(
 ) {
     private val binding = DialogSelectAlarmBinding.inflate(activity.layoutInflater, null, false)
     private var dialog: AlertDialog? = null
+    private var delivered = false
 
     init {
         addYourAlarms()
 
         activity.getAlertDialogBuilder()
-            .setOnDismissListener { onAlarmPicked(null) }
+            .setOnDismissListener { report(null) }
             .setPositiveButton(org.fossify.commons.R.string.ok) { _, _ -> dialogConfirmed() }
             .setNegativeButton(org.fossify.commons.R.string.cancel, null)
             .apply {
@@ -39,7 +41,7 @@ class SelectAlarmDialog(
 
     private fun addAlarm(alarm: Alarm) {
         val radioButton = ItemRadioButtonBinding.inflate(activity.layoutInflater).root.apply {
-            text = alarm.label
+            text = alarm.label.ifBlank { activity.getFormattedTime(alarm.timeInMinutes * 60, false, false) }
             isChecked = false
             id = alarm.id
             setColors(activity.getProperTextColor(), activity.getProperPrimaryColor(), activity.getProperBackgroundColor())
@@ -50,6 +52,11 @@ class SelectAlarmDialog(
 
     private fun dialogConfirmed() {
         val checkedId = binding.dialogSelectAlarmRadio.checkedRadioButtonId
-        onAlarmPicked(alarms.firstOrNull { it.id == checkedId })
+        report(alarms.firstOrNull { it.id == checkedId })
+    }
+    private fun report(alarm: Alarm?) {
+        if (delivered) return
+        delivered = true
+        onAlarmPicked(alarm)
     }
 }
