@@ -29,7 +29,7 @@ import org.fossify.commons.helpers.IS_CUSTOMIZING_COLORS
 
 class WidgetDigitalConfigureActivity : SimpleActivity() {
     private var mBgAlpha = 0f
-    private var mWidgetId = 0
+    private var mWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
     private var mBgColor = 0
     private var mTextColor = 0
     private var mBgColorWithoutTransparency = 0
@@ -40,6 +40,22 @@ class WidgetDigitalConfigureActivity : SimpleActivity() {
         useDynamicTheme = false
         super.onCreate(savedInstanceState)
         setResult(RESULT_CANCELED)
+        val requestedWidgetId = intent.getIntExtra(
+            AppWidgetManager.EXTRA_APPWIDGET_ID,
+            AppWidgetManager.INVALID_APPWIDGET_ID,
+        )
+        val launch = WidgetConfigurationLaunch.from(
+            requestedWidgetId,
+            intent.getBooleanExtra(IS_CUSTOMIZING_COLORS, false),
+        )
+        if (launch == WidgetConfigurationLaunch.INVALID) {
+            finish()
+            return
+        }
+        if (launch == WidgetConfigurationLaunch.WIDGET) {
+            mWidgetId = requestedWidgetId
+        }
+
         setContentView(binding.root)
         // keypad phones: the color circles and the rest get a clear focus frame
         listOf(binding.configDigitalBgColor, binding.configDigitalTextColor).forEach { it.applyDpadRoundFocusHighlight() }
@@ -47,18 +63,14 @@ class WidgetDigitalConfigureActivity : SimpleActivity() {
         setupEdgeToEdge(padTopSystem = listOf(binding.configDigitalHolder), padBottomSystem = listOf(binding.root))
         initVariables()
 
-        mWidgetId = intent.extras?.getInt(AppWidgetManager.EXTRA_APPWIDGET_ID)
-            ?: AppWidgetManager.INVALID_APPWIDGET_ID
-
-        if (!config.wasInitialWidgetSetUp && Build.BRAND.equals(SIMPLE_PHONE, true)) {
+        if (launch.shouldApplyDigitalDefaults(
+                alreadySetUp = config.wasInitialWidgetSetUp,
+                isSimplePhone = Build.BRAND.equals(SIMPLE_PHONE, true),
+            )
+        ) {
             saveConfig()
             config.wasInitialWidgetSetUp = true
             return
-        }
-
-        val isCustomizingColors = intent.extras?.getBoolean(IS_CUSTOMIZING_COLORS) == true
-        if (mWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID && !isCustomizingColors) {
-            finish()
         }
 
         binding.configDigitalSave.setOnClickListener { saveConfig() }
@@ -68,7 +80,7 @@ class WidgetDigitalConfigureActivity : SimpleActivity() {
         val primaryColor = getProperPrimaryColor()
         binding.configDigitalBgSeekbar.setColors(mTextColor, primaryColor, primaryColor)
 
-        if (!isCustomizingColors && !isOrWasThankYouInstalled()) {
+        if (launch == WidgetConfigurationLaunch.WIDGET && !isOrWasThankYouInstalled()) {
             mFeatureLockedDialog = FeatureLockedDialog(this) {
                 if (!isOrWasThankYouInstalled()) {
                     finish()

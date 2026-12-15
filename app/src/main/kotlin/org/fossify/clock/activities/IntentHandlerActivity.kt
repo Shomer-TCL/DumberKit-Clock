@@ -23,7 +23,7 @@ import org.fossify.clock.extensions.timerHelper
 import org.fossify.clock.helpers.DEFAULT_ALARM_MINUTES
 import org.fossify.clock.helpers.TODAY_BIT
 import org.fossify.clock.helpers.TOMORROW_BIT
-import org.fossify.clock.helpers.getBitForCalendarDay
+import org.fossify.clock.helpers.getBitsForCalendarDays
 import org.fossify.clock.helpers.getCurrentDayMinutes
 import org.fossify.clock.helpers.getTodayBit
 import org.fossify.clock.helpers.getTomorrowBit
@@ -89,10 +89,7 @@ class IntentHandlerActivity : SimpleActivity() {
         val skipUi = getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, false)
         val defaultAlarmSound = getDefaultAlarmSound(RingtoneManager.TYPE_ALARM)
 
-        var weekDays = 0
-        days?.forEach {
-            weekDays += getBitForCalendarDay(it)
-        }
+        val weekDays = getBitsForCalendarDays(days.orEmpty())
         val soundToUse = ringtone?.let {
             if (it == AlarmClock.VALUE_RINGTONE_SILENT) {
                 AlarmSound(0, getString(org.fossify.commons.R.string.no_sound), SILENT)

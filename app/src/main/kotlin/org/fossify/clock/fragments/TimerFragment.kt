@@ -81,21 +81,25 @@ class TimerFragment : Fragment(), DpadScreen {
             timersAdd.root.setOnClickListener { addTimer() }
         }
 
+        wereTimersShown = false
         initOrUpdateAdapter()
         refreshTimers()
 
-        // the initial timer is created asynchronously at first launch, make sure we show it once created
+        // The initial timer is created asynchronously at first launch.
+        val screen = binding
         if (context?.config?.appRunCount == 1) {
             Handler(Looper.getMainLooper()).postDelayed({
-                refreshTimers()
+                if (view === screen.root) {
+                    refreshTimers()
+                }
             }, 1000)
         }
 
-        return binding.root
+        return screen.root
     }
 
     private fun initOrUpdateAdapter() {
-        if (this::timerAdapter.isInitialized) {
+        if (this::timerAdapter.isInitialized && binding.timersList.adapter === timerAdapter) {
             timerAdapter.updatePrimaryColor()
             timerAdapter.updateBackgroundColor(requireContext().getProperBackgroundColor())
             timerAdapter.updateTextColor(requireContext().getProperTextColor())
@@ -162,17 +166,22 @@ class TimerFragment : Fragment(), DpadScreen {
     }
 
     private fun refreshTimers(animate: Boolean = true) {
+        if (!this::binding.isInitialized) return
+        val screen = binding
         getSortedTimers { timers ->
-            with(binding.timersList) {
+            if (view !== screen.root) return@getSortedTimers
+            with(screen.timersList) {
                 val originalAnimator = itemAnimator
                 if (!animate) {
                     itemAnimator = null
                 }
 
-                timerAdapter.submitList(timers.toMutableList()) {
-                    view?.post {
+                val adapter = timerAdapter
+                adapter.submitList(timers.toMutableList()) {
+                    screen.root.post afterList@{
+                        if (view !== screen.root || screen.timersList.adapter !== adapter) return@afterList
                         if (timerPositionToScrollTo != INVALID_POSITION &&
-                            timerAdapter.itemCount > timerPositionToScrollTo
+                            adapter.itemCount > timerPositionToScrollTo
                         ) {
                             smoothScrollToPosition(timerPositionToScrollTo)
                             timerPositionToScrollTo = INVALID_POSITION
@@ -183,12 +192,20 @@ class TimerFragment : Fragment(), DpadScreen {
                         }
                     }
                 }
-                binding.timersPlaceholder.beVisibleIf(timers.isEmpty())
+                screen.timersPlaceholder.beVisibleIf(timers.isEmpty())
 
                 // the screen can be opened before the timers are loaded, the "+" row got the focus then: the first
                 // timer takes it over once they show up
-                if (timers.isNotEmpty() && binding.timersAdd.root.isFocused && !wereTimersShown) {
-                    binding.timersList.post { binding.timersList.focusItem(0) }
+                if (timers.isNotEmpty() && screen.timersAdd.root.isFocused && !wereTimersShown) {
+                    screen.timersList.post {
+                        screen.timersList.focusItem(0) {
+                            mayMoveInitialTimerFocus(
+                                sameScreen = view === screen.root,
+                                visibleFocusedWindow = screen.root.isShown && screen.root.hasWindowFocus(),
+                                addRowStillFocused = screen.timersAdd.root.isFocused,
+                            )
+                        }
+                    }
                 }
                 wereTimersShown = wereTimersShown || timers.isNotEmpty()
             }

@@ -28,12 +28,12 @@ import org.fossify.clock.helpers.DEFAULT_MAX_TIMER_REMINDER_SECS
 import org.fossify.clock.helpers.EXPORT_BACKUP_MIME_TYPE
 import org.fossify.clock.helpers.ExportHelper
 import org.fossify.clock.helpers.IMPORT_BACKUP_MIME_TYPES
+import org.fossify.clock.helpers.BackupImportOutcome
 import org.fossify.clock.helpers.ImportHelper
 import org.fossify.clock.helpers.TAB_ALARM
 import org.fossify.clock.helpers.TAB_CLOCK
 import org.fossify.clock.helpers.TAB_STOPWATCH
 import org.fossify.clock.helpers.TAB_TIMER
-import org.fossify.clock.helpers.TimerHelper
 import org.fossify.clock.helpers.applyDpadFocusHighlight
 import org.fossify.clock.helpers.applyTouchInputSetting
 import org.fossify.clock.helpers.assessAlarmReadiness
@@ -499,14 +499,15 @@ class SettingsActivity : SimpleActivity() {
         val result = ImportHelper(
             context = this,
             dbHelper = dbHelper,
-            timerHelper = TimerHelper(this)
+            timerDao = timerDb,
         ).importData(uri)
 
         toast(
             when (result) {
-                ImportHelper.ImportResult.IMPORT_OK -> org.fossify.commons.R.string.importing_successful
-                ImportHelper.ImportResult.IMPORT_INCOMPLETE -> org.fossify.commons.R.string.no_new_entries_for_importing
-                ImportHelper.ImportResult.IMPORT_FAIL -> org.fossify.commons.R.string.no_items_found
+                BackupImportOutcome.IMPORTED -> org.fossify.commons.R.string.importing_successful
+                BackupImportOutcome.NO_NEW_ENTRIES -> org.fossify.commons.R.string.no_new_entries_for_importing
+                BackupImportOutcome.PARTIAL -> R.string.backup_import_partial
+                BackupImportOutcome.FAILED -> R.string.backup_import_failed
             }
         )
     }

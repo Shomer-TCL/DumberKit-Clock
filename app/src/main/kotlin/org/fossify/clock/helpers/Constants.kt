@@ -174,6 +174,9 @@ fun getBitForCalendarDay(day: Int): Int {
     return DAY_BIT_MAP[day] ?: 0
 }
 
+internal fun getBitsForCalendarDays(days: Iterable<Int>): Int =
+    days.fold(0) { bits, day -> bits or getBitForCalendarDay(day) }
+
 fun getCurrentDayMinutes(): Int {
     val calendar = Calendar.getInstance()
     return calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)

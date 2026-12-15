@@ -18,6 +18,9 @@ interface TimerDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insertOrUpdateTimer(timer: Timer): Long
 
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    fun insertImportedTimer(timer: Timer): Long
+
     @Query("DELETE FROM timers WHERE id=:id")
     fun deleteTimer(id: Int)
 
