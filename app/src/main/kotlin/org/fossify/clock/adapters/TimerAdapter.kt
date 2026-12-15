@@ -197,7 +197,7 @@ class TimerAdapter(
         val timersToRemove = positions.map { position ->
             getItem(position)
         }
-        removeSelectedItems(positions)
+        finishActMode()
         timersToRemove.forEach(::deleteTimer)
     }
 
@@ -297,8 +297,8 @@ class TimerAdapter(
     }
 
     private fun deleteTimer(timer: Timer) {
-        EventBus.getDefault().post(TimerEvent.Delete(timer.id!!))
-        simpleActivity.hideTimerNotification(timer.id!!)
+        val id = timer.id ?: return
+        EventBus.getDefault().post(TimerEvent.Delete(id))
     }
 
     override fun onRowMoved(fromPosition: Int, toPosition: Int) {

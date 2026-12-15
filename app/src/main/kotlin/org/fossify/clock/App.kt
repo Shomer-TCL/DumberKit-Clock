@@ -330,11 +330,14 @@ class App : FossifyApp(), LifecycleObserver {
     private fun ifStillFinished(id: Int, action: () -> Unit) {
         if (id <= 0 || timerRuns.current(id)?.finished == false) return
         val checkpoint = timerRuns.checkpoint(id)
-        timerHelper.tryGetTimer(id) { timer ->
+        timerHelper.readTimer(id) { result ->
             timerMain.post {
-                if (timerRuns.isCurrent(id, checkpoint) && timer?.state is TimerState.Finished &&
-                    timerRuns.current(id)?.finished != false
-                ) action()
+                if (!timerRuns.isCurrent(id, checkpoint)) return@post
+                if (result.isFailure) {
+                    result.exceptionOrNull()?.let { showErrorToast(it.message ?: it.javaClass.simpleName) }
+                    return@post
+                }
+                if (result.getOrNull()?.state is TimerState.Finished && timerRuns.current(id)?.finished != false) action()
             }
         }
     }
@@ -352,9 +355,16 @@ class App : FossifyApp(), LifecycleObserver {
     @Subscribe(threadMode = ThreadMode.MAIN)
     fun onMessageEvent(event: TimerEvent.Delete) {
         if (event.timerId <= 0) return
-        clearTimerRun(event.timerId)
-        timerHelper.deleteTimer(event.timerId) {
-            EventBus.getDefault().post(TimerEvent.Refresh)
+        timerHelper.deleteTimer(event.timerId) { result ->
+            timerMain.post {
+                result.fold(
+                    onSuccess = {
+                        clearTimerRun(event.timerId)
+                        EventBus.getDefault().post(TimerEvent.Refresh)
+                    },
+                    onFailure = { showErrorToast(it.message ?: it.javaClass.simpleName) },
+                )
+            }
         }
     }
 

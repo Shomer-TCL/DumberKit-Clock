@@ -88,9 +88,17 @@ class TimerFinishedActivity : SimpleActivity() {
 
     private fun readCurrentFinishedTimer(request: TimerFinishedSelection.Request) {
         val lookup = selection.beginLookup(request)
-        timerHelper.tryGetTimer(request.id) { resolved ->
+        timerHelper.readTimer(request.id) { result ->
             runOnUiThread {
                 if (!canApply(request) || !selection.isCurrentLookup(lookup)) return@runOnUiThread
+                if (result.isFailure) {
+                    actionPress.cancel()
+                    timer = null
+                    binding.timerFinishedTime.text = ""
+                    binding.timerFinishedLabel.text = getString(org.fossify.commons.R.string.unknown_error_occurred)
+                    return@runOnUiThread
+                }
+                val resolved = result.getOrNull()
                 if (resolved == null || resolved.id != request.id || resolved.state !is TimerState.Finished) {
                     finishActivity()
                     return@runOnUiThread

@@ -14,7 +14,6 @@ import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.createNewAlarm
 import org.fossify.clock.extensions.createNewTimer
 import org.fossify.clock.extensions.dbHelper
-import org.fossify.clock.extensions.getHideTimerPendingIntent
 import org.fossify.clock.extensions.isBitSet
 import org.fossify.clock.extensions.secondsToMillis
 import org.fossify.clock.extensions.timerHelper
@@ -216,9 +215,15 @@ class IntentHandlerActivity : SimpleActivity() {
         if (length == null || !skipUi) {
             createNew()
         } else {
-            timerHelper.findTimers(length, message.orEmpty()) { matched ->
+            timerHelper.findTimerMatches(length, message.orEmpty()) { result ->
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
+                    val matched = result.getOrNull()
+                    if (matched == null) {
+                        toast(org.fossify.commons.R.string.unknown_error_occurred)
+                        finish()
+                        return@runOnUiThread
+                    }
                     val idle = matched.firstOrNull { it.state is TimerState.Idle && !it.oneShot }
                     if (idle == null) createNew() else startTimer(idle)
                 }
@@ -322,17 +327,9 @@ class IntentHandlerActivity : SimpleActivity() {
             return
         } else if (uri.scheme == URI_SCHEME) {
             val id = uri.schemeSpecificPart.toIntOrNull()
-            if (id != null) {
-                timerHelper.tryGetTimer(id) {
-                    if (it != null) {
-                        getHideTimerPendingIntent(it.id!!).send()
-                        EventBus.getDefault().post(TimerEvent.Refresh)
-                        finish()
-                    } else {
-                        finish()
-                    }
-                }
-                return
+            if (id != null && id > 0) {
+                // The central handler already does the ordered exact-row finished-state lookup.
+                EventBus.getDefault().post(TimerEvent.DismissFinished(id))
             }
         }
         finish()

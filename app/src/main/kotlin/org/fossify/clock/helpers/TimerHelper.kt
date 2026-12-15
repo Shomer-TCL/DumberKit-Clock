@@ -16,19 +16,19 @@ class TimerHelper(val context: Context) {
 
     fun readTimers(callback: (Result<List<Timer>>) -> Unit) {
         io.execute {
-            callback(runCatching { timerDao.getTimers() })
+            callback(timerStorageResult { timerDao.getTimers() })
         }
     }
 
-    fun tryGetTimer(timerId: Int, callback: (timer: Timer?) -> Unit) {
+    fun readTimer(timerId: Int, callback: (Result<Timer?>) -> Unit) {
         io.execute {
-            callback.invoke(timerDao.getTimer(timerId))
+            callback(timerStorageResult { timerDao.getTimer(timerId) })
         }
     }
 
-    fun findTimers(seconds: Int, label: String, callback: (timers: List<Timer>) -> Unit) {
+    fun findTimerMatches(seconds: Int, label: String, callback: (Result<List<Timer>>) -> Unit) {
         io.execute {
-            callback.invoke(timerDao.findTimers(seconds, label))
+            callback(timerStorageResult { timerDao.findTimers(seconds, label) })
         }
     }
 
@@ -64,10 +64,9 @@ class TimerHelper(val context: Context) {
         }
     }
 
-    fun deleteTimer(id: Int, callback: () -> Unit = {}) {
+    fun deleteTimer(id: Int, callback: (Result<Unit>) -> Unit) {
         io.execute {
-            timerDao.deleteTimer(id)
-            callback.invoke()
+            callback(timerStorageResult { timerDao.deleteTimer(id) })
         }
     }
 
@@ -78,3 +77,11 @@ class TimerHelper(val context: Context) {
         }
     }
 }
+
+/** Preserve a valid null/empty snapshot without treating an exception as absence. */
+internal fun <T> timerStorageResult(operation: () -> T): Result<T> =
+    try {
+        Result.success(operation())
+    } catch (error: Exception) {
+        Result.failure(error)
+    }
