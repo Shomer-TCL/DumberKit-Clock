@@ -141,7 +141,7 @@ class EditAlarmDialog(
                             when (val result = draft.finish(
                                 attempt, granted,
                                 insert = { activity.dbHelper.insertAlarm(it) },
-                                update = { activity.dbHelper.updateAlarm(it) },
+                                update = { original, replacement -> activity.dbHelper.updateAlarmIfUnchanged(original, replacement) },
                             )) {
                                 AlarmEditDraft.Result.Ignored -> Unit
                                 AlarmEditDraft.Result.Failed -> activity.toast(R.string.dpad_alarm_save_failed)

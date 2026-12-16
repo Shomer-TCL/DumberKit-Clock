@@ -507,10 +507,19 @@ fun Context.getSnoozePendingIntent(alarm: Alarm): PendingIntent {
 
 fun Context.checkAlarmsWithDeletedSoundUri(uri: String) {
     val defaultAlarmSound = getDefaultAlarmSound(RingtoneManager.TYPE_ALARM)
-    dbHelper.getAlarmsWithUri(uri).forEach {
-        it.soundTitle = defaultAlarmSound.title
-        it.soundUri = defaultAlarmSound.uri
-        dbHelper.updateAlarm(it)
+    val app = applicationContext
+    ensureBackgroundThread {
+        val current = runCatching { app.dbHelper.getAlarmsWithUri(uri) }.getOrNull() ?: return@ensureBackgroundThread
+        val updated = current.mapNotNull { before ->
+            val replacement = before.copy(soundTitle = defaultAlarmSound.title, soundUri = defaultAlarmSound.uri)
+            runCatching {
+                replacement.takeIf { it != before && app.dbHelper.updateAlarmIfUnchanged(before, it) }
+            }.getOrNull()
+        }
+        if (updated.isNotEmpty()) {
+            app.updateWidgets()
+            org.greenrobot.eventbus.EventBus.getDefault().post(org.fossify.clock.models.AlarmEvent.Refresh)
+        }
     }
 }
 

@@ -96,6 +96,11 @@ class DBHelper private constructor(
         }
     }
 
+    internal fun updateAlarmIfUnchanged(expected: Alarm, replacement: Alarm): Boolean =
+        synchronized(upcomingAlarmLock) {
+            mayReplaceAlarmRow(expected, getAlarmWithId(expected.id), replacement) && updateAlarm(replacement)
+        }
+
     fun updateAlarmEnabledState(id: Int, isEnabled: Boolean): Boolean = synchronized(upcomingAlarmLock) {
         val selectionArgs = arrayOf(id.toString())
         val values = ContentValues()

@@ -20,6 +20,7 @@ import org.fossify.clock.extensions.timerHelper
 import org.fossify.clock.extensions.upcomingAlarmLock
 import org.fossify.clock.helpers.DEFAULT_ALARM_MINUTES
 import org.fossify.clock.helpers.alarmRequestMinutes
+import org.fossify.clock.helpers.validAlarmClockInput
 import org.fossify.clock.helpers.matchesAlarmClockTime
 import org.fossify.clock.helpers.TODAY_BIT
 import org.fossify.clock.helpers.TOMORROW_BIT
@@ -71,8 +72,15 @@ class IntentHandlerActivity : SimpleActivity() {
     }
 
     private fun Intent.setNewAlarm() {
-        val hour = getIntExtra(AlarmClock.EXTRA_HOUR, 0).coerceIn(0, 23)
-        val minute = getIntExtra(AlarmClock.EXTRA_MINUTES, 0).coerceIn(0, 59)
+        val requestedHourValue = if (hasExtra(AlarmClock.EXTRA_HOUR)) getIntExtra(AlarmClock.EXTRA_HOUR, -1) else null
+        val requestedMinuteValue = if (hasExtra(AlarmClock.EXTRA_MINUTES)) getIntExtra(AlarmClock.EXTRA_MINUTES, -1) else null
+        if (!validAlarmClockInput(requestedHourValue, requestedMinuteValue)) {
+            toast(R.string.dpad_alarm_save_failed)
+            finish()
+            return
+        }
+        val hour = requestedHourValue ?: 0
+        val minute = requestedMinuteValue ?: 0
         val days = getIntegerArrayListExtra(AlarmClock.EXTRA_DAYS)
             ?: getIntArrayExtra(AlarmClock.EXTRA_DAYS)?.toList()
         val message = getStringExtra(AlarmClock.EXTRA_MESSAGE)
