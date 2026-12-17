@@ -125,7 +125,6 @@ class SettingsActivity : SimpleActivity() {
         setupTouchInput()
         setupAlarmReadiness()
         setupAlarmOverApps()
-        setupAbout()
         updateTextColors(binding.settingsHolder)
 
         arrayOf(
@@ -243,12 +242,6 @@ class SettingsActivity : SimpleActivity() {
             if (Settings.canDrawOverlays(this)) R.string.dpad_allowed else R.string.dpad_not_allowed
         )
         binding.settingsAlarmOverAppsHolder.setOnClickListener { openOverOtherAppsSettings() }
-    }
-
-    private fun setupAbout() {
-        binding.settingsAboutHolder.setOnClickListener {
-            startActivity(Intent(this, DpadAboutActivity::class.java))
-        }
     }
 
     private fun setupCustomizeColors() {

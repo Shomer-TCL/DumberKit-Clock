@@ -21,7 +21,6 @@
     <dimen name="dpad_settings_row_height">52dp</dimen>
     <dimen name="dpad_settings_row_padding">10dp</dimen>
     <dimen name="dpad_settings_section_padding">14dp</dimen>
-    <dimen name="dpad_about_key_width">104dp</dimen>
     <dimen name="dpad_colorpicker_size">150dp</dimen>
     <dimen name="dpad_colorpicker_size_with_padding">160dp</dimen>
     <dimen name="dpad_detail_row_height">44dp</dimen>
