@@ -106,15 +106,15 @@ class AlarmActivity : SimpleActivity() {
     }
 
     /**
-     * Left (or OK, or Back) snoozes, right dismisses, like the icons on the screen. Back and OK snooze rather than
+     * Left arrow or soft key (or OK, or Back) snoozes; right arrow or soft key dismisses. Back and OK snooze rather than
      * dismiss so a half-asleep key press never turns the alarm off. Acted on key up: the snooze picker dialog
      * would otherwise get the key up and stop reacting to keys.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val snooze = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
-            KeyEvent.KEYCODE_BACK -> true
-            KeyEvent.KEYCODE_DPAD_RIGHT -> false
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_SOFT_LEFT -> true
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_SOFT_RIGHT -> false
             else -> {
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) alarmKeyPress.cancel()
                 return super.dispatchKeyEvent(event)
