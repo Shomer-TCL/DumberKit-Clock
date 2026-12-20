@@ -145,7 +145,16 @@ Every option is a row you can reach with the arrows; the dialogs start on the op
 
 Requires Android 8.0 or newer.
 
+## ROM requirements
+
+- Install identity: `com.shomer.clock` on API 26+. No specific privileged permission grant, `privapp-permissions` XML entry, platform signing, or default role is required for basic clock and stopwatch use. The Kotlin namespace `org.fossify.clock` and the existing exported stopwatch intent are not different install identities.
+- Keep the Android alarm and notification services available. Keypad apps can route standard Android alarm/timer intents to the Clock app. A widget requires a launcher that hosts Android widgets; the Clock app does not replace the launcher or SystemUI.
+- For alarms and timers, leave the notification channels enabled. On newer Android versions, check the app's notification, exact-alarm and full-screen access where applicable; these are Android version-specific rules or special access settings, not `privapp-permissions` entries. The existing lock-screen overlay path separately depends on Android's display-over-other-apps setting. The Settings → Alarm readiness screen reports these states.
+- Check scheduled delivery, lock-screen alarms, permission denial and physical D-pad/flip behavior using the [device checklist](docs/alarm-device-checks.md) on the target ROM.
+
 ## Build
+
+Use JDK 17 and Android SDK platform 36. Build with the checked-in Gradle wrapper.
 
 ```bash
 ./gradlew assembleFossRelease
@@ -154,6 +163,10 @@ Requires Android 8.0 or newer.
 The APK ends up in `app/build/outputs/apk/foss/release/`. If release signing is not configured, the APK is unsigned.
 
 See [alarm device checks](docs/alarm-device-checks.md) for the deferred keypad and permission checks to run before release.
+
+## Test workflow
+
+**Android end-to-end checks** runs the FOSS debug unit suite, installs the debug APK on a fresh Android 11 AOSP emulator, starts the stopwatch, records a lap, pauses and resets via injected D-pad keys. Open **Actions → Android end-to-end checks → Run workflow** for a manual run. The workflow has read-only repository permissions and does not sign release APKs, upload artifacts, publish, or touch a physical phone. It does not replace Flip 2 hardware acceptance.
 
 ## License
 

@@ -1,0 +1,92 @@
+"""Black-box Android 11 smoke on the ephemeral CI device, not a handset."""
+import os
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+PACKAGE = "com.shomer.clock"
+DUMP_PATH = "/data/local/tmp/shomer-e2e.xml"
+assert os.environ.get("ANDROID_SERIAL") == "emulator-5554"
+
+
+def adb(*args):
+    return subprocess.check_output(("adb", *args), text=True, timeout=25).strip()
+
+
+def shell(*args):
+    return adb("shell", *args)
+
+
+def start(*args):
+    output = shell("am", "start", "-W", *args)
+    assert "Status: ok" in output and "Error:" not in output, output
+
+
+def key(name):
+    shell("input", "keyevent", "KEYCODE_" + name)
+
+
+def snapshot():
+    shell("rm", "-f", DUMP_PATH)
+    shell("uiautomator", "dump", DUMP_PATH)
+    return [
+        node.attrib for node in ET.fromstring(adb("exec-out", "cat", DUMP_PATH)).iter("node")
+        if node.get("package") == PACKAGE
+    ]
+
+
+def resource(nodes, name):
+    return [node for node in nodes if node.get("resource-id", "").endswith(":id/" + name)]
+
+
+def wait_until(what, condition, seconds=30):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            nodes = snapshot()
+        except (ET.ParseError, subprocess.SubprocessError):
+            time.sleep(0.4)
+            continue
+        if condition(nodes):
+            return nodes
+        time.sleep(0.4)
+    raise AssertionError(f"Timed out waiting for {what}")
+
+
+def launcher():
+    start("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-p", PACKAGE)
+
+
+def assert_installed():
+    assert shell("pm", "path", PACKAGE).startswith("package:"), f"Missing APK: {PACKAGE}"
+
+
+def elapsed(nodes):
+    rows = resource(nodes, "stopwatch_time")
+    return rows[0].get("text", "") if rows else ""
+
+
+def main():
+    assert_installed()
+    launcher()
+    wait_until("Clock home", lambda ui: resource(ui, "home_stopwatch_label"))
+    start("-a", "org.fossify.clock.TOGGLE_STOPWATCH", "-p", PACKAGE)
+    initial = elapsed(wait_until("stopped stopwatch", elapsed))
+    key("DPAD_CENTER")
+    time.sleep(2)
+    key("DPAD_RIGHT")
+    time.sleep(0.25)
+    key("DPAD_CENTER")
+    paused = wait_until("paused elapsed time and saved lap", lambda ui: (
+        bool(elapsed(ui)) and elapsed(ui) != initial and resource(ui, "lap_order")
+    ))
+    elapsed_at_pause = elapsed(paused)
+    time.sleep(1)
+    assert elapsed(snapshot()) == elapsed_at_pause, "Stopwatch did not remain paused"
+    key("DPAD_LEFT")
+    wait_until("reset time and cleared laps", lambda ui: elapsed(ui) == initial and not resource(ui, "lap_order"))
+    print("PASS: installed Clock, opened Stopwatch, started, recorded a lap, paused, and reset with D-pad")
+
+
+if __name__ == "__main__":
+    main()
