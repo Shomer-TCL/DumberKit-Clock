@@ -65,4 +65,10 @@
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res
     -->
 
+    <string name="dpad_alarm_save_failed">Could not save the alarm. Your changes have not been applied. Try Save again.</string>
+    <string name="dpad_alarm_schedule_failed">Android did not confirm scheduling the alarm. Check exact alarm access, then open the alarm and try again.</string>
+    <string name="dpad_alarm_notice_failed">The alarm is scheduled, but its advance notification could not be set.</string>
+    <string name="dpad_alarm_notice_no_longer_current">This alarm notice is no longer current. No alarm was dismissed.</string>
+    <string name="backup_import_partial">Some entries were imported, but others could not be saved.</string>
+    <string name="backup_import_failed">Backup could not be imported.</string>
 </resources>

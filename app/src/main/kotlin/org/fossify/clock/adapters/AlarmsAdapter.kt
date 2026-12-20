@@ -2,6 +2,8 @@ package org.fossify.clock.adapters
 
 import android.annotation.SuppressLint
 import android.view.KeyEvent
+import org.fossify.clock.dpad.OkPress
+import org.fossify.clock.dpad.OkPressKey
 import android.view.Menu
 import android.view.MotionEvent
 import android.view.View
@@ -14,9 +16,9 @@ import org.fossify.clock.databinding.ItemAlarmBinding
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.dbHelper
 import org.fossify.clock.extensions.getFormattedTime
+import org.fossify.clock.extensions.updateWidgets
 import org.fossify.clock.helpers.applyDpadFocusHighlight
 import org.fossify.clock.helpers.dpadPopupMenu
-import org.fossify.clock.helpers.updateNonRecurringAlarmDay
 import org.fossify.clock.interfaces.ToggleAlarmInterface
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.views.DpadSwitchDrawable
@@ -29,6 +31,8 @@ import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.clock.extensions.getSelectedDaysString
 import org.fossify.commons.extensions.move
+import org.fossify.commons.extensions.toast
+import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.EVERY_DAY_BIT
 import org.fossify.commons.helpers.SORT_BY_CUSTOM
 import org.fossify.commons.interfaces.ItemMoveCallback
@@ -48,6 +52,9 @@ class AlarmsAdapter(
 ) : MyRecyclerViewAdapter(activity, recyclerView, editAlarm), ItemTouchHelperContract {
 
     private var startReorderDragListener: StartReorderDragListener
+    private val togglePress = OkPress()
+
+    fun cancelTogglePress() = togglePress.cancel()
 
     init {
         setupDragListener(true)
@@ -102,6 +109,7 @@ class AlarmsAdapter(
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+        holder.itemView.setTag(R.id.dpad_press_binding, Any())
         val alarm = alarms[position]
         holder.bindView(
             any = alarm,
@@ -127,7 +135,7 @@ class AlarmsAdapter(
             menu.add(0, 1, 1, org.fossify.commons.R.string.delete)
             setOnMenuItemClickListener {
                 if (it.itemId == 0) {
-                    setAlarmEnabled(ItemAlarmBinding.bind(itemView), alarm, !alarm.isEnabled)
+                    setAlarmEnabled(alarm, !alarm.isEnabled)
                 } else {
                     confirmDelete(alarm)
                 }
@@ -138,13 +146,22 @@ class AlarmsAdapter(
     }
 
     /** Left/right on an alarm switch it off/on, like moving its switch. */
-    private fun setAlarmEnabled(binding: ItemAlarmBinding, alarm: Alarm, enabled: Boolean) {
-        if (alarm.isEnabled == enabled) {
-            return
+    private fun setAlarmEnabled(alarm: Alarm, enabled: Boolean) {
+        if (alarm.isEnabled == enabled) return
+        val expected = alarm.copy()
+        if (enabled && alarm.isRecurring() && !activity.config.wasAlarmWarningShown) {
+            ConfirmationDialog(
+                activity = activity,
+                messageId = org.fossify.commons.R.string.alarm_warning,
+                positive = org.fossify.commons.R.string.ok,
+                negative = 0
+            ) {
+                activity.config.wasAlarmWarningShown = true
+                toggleAlarmInterface.alarmToggled(expected, enabled)
+            }
+        } else {
+            toggleAlarmInterface.alarmToggled(expected, enabled)
         }
-        binding.alarmSwitch.isChecked = enabled
-        toggleAlarm(binding = binding, alarm = alarm)
-        showAlarmState(binding, enabled)
     }
 
     /** The on / off switch picture (see [DpadSwitchDrawable]), and an off alarm's time and days dimmed. */
@@ -170,12 +187,8 @@ class AlarmsAdapter(
     }
 
     fun confirmDelete(alarm: Alarm) {
-        ConfirmationDialog(activity) {
-            alarms.remove(alarm)
-            notifyDataSetChanged()
-            activity.dbHelper.deleteAlarms(arrayListOf(alarm))
-            EventBus.getDefault().post(AlarmEvent.Refresh)
-        }
+        val expected = alarm.copy()
+        ConfirmationDialog(activity) { deleteConfirmed(listOf(expected)) }
     }
 
     override fun getItemCount() = alarms.size
@@ -188,20 +201,27 @@ class AlarmsAdapter(
     }
 
     private fun deleteItems() {
-        val alarmsToRemove = ArrayList<Alarm>()
-        val positions = getSelectedItemPositions()
-        getSelectedItems().forEach {
-            alarmsToRemove.add(it)
+        val expected = alarms.filter { it.id in selectedKeys }.map { it.copy() }
+        if (expected.isEmpty()) return
+        ConfirmationDialog(activity) {
+            finishActMode()
+            deleteConfirmed(expected)
         }
-
-        alarms.removeAll(alarmsToRemove)
-        removeSelectedItems(positions)
-        activity.dbHelper.deleteAlarms(alarmsToRemove)
-        EventBus.getDefault().post(AlarmEvent.Refresh)
     }
 
-    private fun getSelectedItems(): ArrayList<Alarm> {
-        return alarms.filter { selectedKeys.contains(it.id) } as ArrayList<Alarm>
+    private fun deleteConfirmed(expected: List<Alarm>) {
+        val app = activity.applicationContext
+        ensureBackgroundThread {
+            val deleted = expected.count { row -> runCatching { app.dbHelper.deleteAlarmIfUnchanged(row) }.getOrDefault(false) }
+            if (deleted > 0) app.updateWidgets()
+            activity.runOnUiThread {
+                // Refresh even if a row changed after confirmation; never remove it optimistically.
+                EventBus.getDefault().post(AlarmEvent.Refresh)
+                if (deleted != expected.size && !activity.isFinishing && !activity.isDestroyed) {
+                    activity.toast(org.fossify.commons.R.string.unknown_error_occurred)
+                }
+            }
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -240,42 +260,24 @@ class AlarmsAdapter(
                 val enable = when (keyCode) {
                     KeyEvent.KEYCODE_DPAD_LEFT -> false
                     KeyEvent.KEYCODE_DPAD_RIGHT -> true
-                    else -> return@setOnKeyListener false
-                }
-                // on key up: the first switch shows Commons' warning dialog, opened during a key press it gets no keys
-                if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
-                    setAlarmEnabled(this, alarm, enable)
-                }
-                true
-            }
-        }
-    }
-
-    private fun toggleAlarm(binding: ItemAlarmBinding, alarm: Alarm) {
-        when {
-            alarm.isRecurring() -> {
-                if (activity.config.wasAlarmWarningShown) {
-                    toggleAlarmInterface.alarmToggled(alarm.id, binding.alarmSwitch.isChecked)
-                } else {
-                    ConfirmationDialog(
-                        activity = activity,
-                        messageId = org.fossify.commons.R.string.alarm_warning,
-                        positive = org.fossify.commons.R.string.ok,
-                        negative = 0
-                    ) {
-                        activity.config.wasAlarmWarningShown = true
-                        toggleAlarmInterface.alarmToggled(alarm.id, binding.alarmSwitch.isChecked)
+                    else -> {
+                        if (event.action == KeyEvent.ACTION_DOWN) cancelTogglePress()
+                        return@setOnKeyListener false
                     }
                 }
-            }
-
-            else -> {
-                updateNonRecurringAlarmDay(alarm)
-                activity.dbHelper.updateAlarm(alarm)
-                binding.alarmDays.text = getAlarmSelectedDaysString(
-                    alarm = alarm, isEnabled = binding.alarmSwitch.isChecked
-                )
-                toggleAlarmInterface.alarmToggled(alarm.id, binding.alarmSwitch.isChecked)
+                val focused = alarmHolder.isFocused && alarmHolder.hasWindowFocus()
+                val bound = alarms.getOrNull(holder.bindingAdapterPosition)?.takeIf { focused && it == alarm }
+                val owner = alarmHolder.getTag(R.id.dpad_press_binding)
+                val key = OkPressKey(keyCode, event.deviceId, event.downTime)
+                when {
+                    event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 ->
+                        if (bound != null && owner != null && !event.isCanceled) togglePress.begin(key, alarmHolder, owner)
+                        else cancelTogglePress()
+                    event.action == KeyEvent.ACTION_UP &&
+                        togglePress.release(key, alarmHolder.takeIf { bound != null }, owner, event.isCanceled) ->
+                        bound?.let { setAlarmEnabled(it, enable) }
+                }
+                true
             }
         }
     }

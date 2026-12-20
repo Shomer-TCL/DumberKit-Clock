@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.ScrollView
 import androidx.core.widget.NestedScrollView
+import org.fossify.clock.R
 import kotlin.math.roundToInt
 
 /*
@@ -25,46 +26,43 @@ fun isOk(keyCode: Int) = keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == K
  * handling. A release without a press seen here (the press closed a popup, say) never clicks.
  */
 class OkHold {
-    private var pressed = false
-    private var held = false
+    private val press = OkPress()
+
+    fun cancel() = press.cancel()
+
+    fun interruptForOtherKey(event: KeyEvent) {
+        if (event.action == KeyEvent.ACTION_DOWN && !isOk(event.keyCode)) cancel()
+    }
 
     fun handle(event: KeyEvent, focused: View?): Boolean {
-        if (!isOk(event.keyCode)) {
-            return false
-        }
+        if (!isOk(event.keyCode)) return false
 
-        val target = focused?.takeIf { it !is EditText && it.isEnabled && (it.isClickable || it.isLongClickable) }
-        if (target == null) {
-            if (event.action == KeyEvent.ACTION_UP) {
-                pressed = false
-                held = false
-            }
-            return false
-        }
+        val target = focused?.takeIf { it !is EditText && it.isAttachedToWindow && it.isEnabled &&
+            (it.isClickable || it.isLongClickable) }
+        val binding = target?.getTag(R.id.dpad_press_binding)
+        val key = OkPressKey(event.keyCode, event.deviceId, event.downTime)
+        val wasOwned = press.active
 
-        when (event.action) {
+        return when (event.action) {
             KeyEvent.ACTION_DOWN -> {
                 if (event.repeatCount == 0) {
-                    pressed = true
-                    held = false
-                } else if (pressed && !held) {
-                    held = true
-                    target.performLongClick()
+                    press.cancel()
+                    if (target != null && !event.isCanceled) press.begin(key, target, binding)
+                } else if (event.isCanceled) {
+                    press.cancel()
+                } else if (press.repeat(key, target, binding)) {
+                    target?.performLongClick()
                 }
-                return true
+                wasOwned || target != null
             }
 
             KeyEvent.ACTION_UP -> {
-                val click = pressed && !held && !event.isCanceled
-                pressed = false
-                held = false
-                if (click) {
-                    target.performClick()
-                }
-                return true
+                if (press.release(key, target, binding, event.isCanceled)) target?.performClick()
+                wasOwned || target != null
             }
+
+            else -> false
         }
-        return false
     }
 }
 
@@ -98,26 +96,24 @@ fun ViewGroup.pageStep(event: KeyEvent): Boolean {
     val direction = if (up) View.FOCUS_UP else View.FOCUS_DOWN
     val focused = findFocus()?.takeIf { it !== this }
     val next = FocusFinder.getInstance().findNextFocus(this, focused, direction)?.takeIf { it !== this }
-    if (next != null && gapTo(next, up) <= step) {
-        next.requestFocus(direction)
-        return true
-    }
-
-    val before = scrollY
-    scrollBy(0, if (up) -step else step)
-    if (scrollY == before) {
-        return false
-    }
-
-    if (focused != null && (gapTo(focused, true) >= 0 || gapTo(focused, false) >= 0)) {
-        // a focusable page takes the focus itself; a page that isn't hands it to a row on screen
-        if (!requestFocus(direction)) {
-            FocusFinder.getInstance().findNextFocus(this, null, if (up) View.FOCUS_DOWN else View.FOCUS_UP)
-                ?.takeIf { gapTo(it, true) < 0 && gapTo(it, false) < 0 }
-                ?.requestFocus()
+    return pageStepOutcome(
+        requestNearbyFocus = { next != null && gapTo(next, up) <= step && next.requestFocus(direction) },
+        scrollOneStep = {
+            val before = scrollY
+            scrollBy(0, if (up) -step else step)
+            scrollY != before
+        },
+        recoverFocus = {
+            if (focused != null && (gapTo(focused, true) >= 0 || gapTo(focused, false) >= 0)) {
+                // a focusable page takes the focus itself; a page that isn't hands it to a row on screen
+                if (!requestFocus(direction)) {
+                    FocusFinder.getInstance().findNextFocus(this, null, if (up) View.FOCUS_DOWN else View.FOCUS_UP)
+                        ?.takeIf { gapTo(it, true) < 0 && gapTo(it, false) < 0 }
+                        ?.requestFocus()
+                }
+            }
         }
-    }
-    return true
+    )
 }
 
 /** How far [view] lies outside the visible part of this page, above it ([above]) or below it; <= 0 when it reaches in. */

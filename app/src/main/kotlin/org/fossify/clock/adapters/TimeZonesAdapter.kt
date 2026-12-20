@@ -11,21 +11,24 @@ import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.getFormattedDate
 import org.fossify.clock.extensions.getFormattedTime
 import org.fossify.clock.helpers.applyDpadFocusHighlight
+import org.fossify.clock.helpers.WorldClockDisplaySnapshot
 import org.fossify.clock.models.MyTimeZone
 import org.fossify.commons.adapters.MyRecyclerViewAdapter
 import org.fossify.commons.extensions.beGone
 import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.views.MyRecyclerView
 import java.util.Calendar
-import java.util.Date
 import java.util.TimeZone
 
 class TimeZonesAdapter(activity: SimpleActivity, var timeZones: ArrayList<MyTimeZone>, recyclerView: MyRecyclerView, itemClick: (Any) -> Unit) :
     MyRecyclerViewAdapter(activity, recyclerView, itemClick) {
 
-    var todayDateString = activity.getFormattedDate(Calendar.getInstance())
+    private object ClockTimePayload
+
+    private var display = WorldClockDisplaySnapshot(System.currentTimeMillis(), TimeZone.getDefault())
 
     init {
+        setHasStableIds(true)
         setupDragListener(true)
     }
 
@@ -69,23 +72,35 @@ class TimeZonesAdapter(activity: SimpleActivity, var timeZones: ArrayList<MyTime
         // keypad: OK renames the time zone, holding OK shows rename / delete (no touch selection mode); deleting is
         // in the Menu too
         holder.itemView.setOnLongClickListener {
-            onHoldOk(holder.itemView, timeZone)
-            true
+            val current = timeZones.getOrNull(holder.bindingAdapterPosition)
+            if (current?.id != timeZone.id) false else {
+                onHoldOk(holder.itemView, current)
+                true
+            }
         }
     }
+
+    override fun onBindViewHolder(holder: MyRecyclerViewAdapter.ViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it === ClockTimePayload }) {
+            updateClockText(ItemTimeZoneBinding.bind(holder.itemView), timeZones[position])
+        } else {
+            super.onBindViewHolder(holder, position, payloads)
+        }
+    }
+
+    override fun getItemId(position: Int) = timeZones[position].id.toLong()
 
     /** Holding OK on a time zone, set by the screen (rename / delete). */
     var onHoldOk: (View, MyTimeZone) -> Unit = { _, _ -> }
 
-    @SuppressLint("NotifyDataSetChanged")
-    fun deleteTimeZone(timeZone: MyTimeZone) {
-        timeZones.remove(timeZone)
-        notifyDataSetChanged()
-        val id = timeZone.id.toString()
-        activity.config.selectedTimeZones = activity.config.selectedTimeZones.filter { it != id }.toHashSet()
-        if (timeZones.isEmpty()) {
-            recyclerView.beGone()
-        }
+    fun deleteTimeZone(zoneId: Int): Int? {
+        val position = timeZones.indexOfFirst { it.id == zoneId }
+        if (position < 0) return null
+        timeZones.removeAt(position)
+        notifyItemRemoved(position)
+        activity.config.selectedTimeZones = activity.config.selectedTimeZones.filterNot { it.toIntOrNull() == zoneId }.toHashSet()
+        if (timeZones.isEmpty()) recyclerView.beGone()
+        return position
     }
 
     override fun getItemCount() = timeZones.size
@@ -97,9 +112,9 @@ class TimeZonesAdapter(activity: SimpleActivity, var timeZones: ArrayList<MyTime
         finishActMode()
     }
 
-    @SuppressLint("NotifyDataSetChanged")
-    fun updateTimes() {
-        notifyDataSetChanged()
+    fun updateTimes(snapshot: WorldClockDisplaySnapshot) {
+        display = snapshot
+        if (timeZones.isNotEmpty()) notifyItemRangeChanged(0, timeZones.size, ClockTimePayload)
     }
 
     private fun deleteItems() {
@@ -119,37 +134,30 @@ class TimeZonesAdapter(activity: SimpleActivity, var timeZones: ArrayList<MyTime
         activity.config.selectedTimeZones = newTimeZones
     }
 
-    private fun getSelectedItems() = timeZones.filter { selectedKeys.contains(it.id) } as ArrayList<MyTimeZone>
+    private fun getSelectedItems() = timeZones.filter { selectedKeys.contains(it.id) }
 
     private fun setupView(view: View, timeZone: MyTimeZone) {
-        val currTimeZone = TimeZone.getTimeZone(timeZone.zoneName)
-        val calendar = Calendar.getInstance(currTimeZone)
-        var offset = calendar.timeZone.rawOffset
-        val isDaylightSavingActive = currTimeZone.inDaylightTime(Date())
-        if (isDaylightSavingActive) {
-            offset += currTimeZone.dstSavings
-        }
-        val passedSeconds = ((calendar.timeInMillis + offset) / 1000).toInt()
-        val formattedTime = activity.getFormattedTime(passedSeconds, false, false)
-        val formattedDate = activity.getFormattedDate(calendar)
-
-        val isSelected = selectedKeys.contains(timeZone.id)
         ItemTimeZoneBinding.bind(view).apply {
-            timeZoneFrame.isSelected = isSelected
+            timeZoneFrame.isSelected = selectedKeys.contains(timeZone.id)
             timeZoneFrame.applyDpadFocusHighlight()
             timeZoneTitle.text = timeZone.title
             timeZoneTitle.setTextColor(textColor)
-
-            timeZoneTime.text = formattedTime
             timeZoneTime.setTextColor(textColor)
+            timeZoneDate.setTextColor(textColor)
+            updateClockText(this, timeZone)
+        }
+    }
 
-            if (formattedDate != todayDateString) {
-                timeZoneDate.beVisible()
-                timeZoneDate.text = formattedDate
-                timeZoneDate.setTextColor(textColor)
-            } else {
-                timeZoneDate.beGone()
-            }
+    private fun updateClockText(binding: ItemTimeZoneBinding, timeZone: MyTimeZone) {
+        val zone = TimeZone.getTimeZone(timeZone.zoneName)
+        val snapshot = display
+        binding.timeZoneTime.text = activity.getFormattedTime(snapshot.secondsOfDay(zone), false, false)
+        if (snapshot.needsDateBadge(zone)) {
+            binding.timeZoneDate.beVisible()
+            val calendar = Calendar.getInstance(zone).apply { timeInMillis = snapshot.epochMs }
+            binding.timeZoneDate.text = activity.getFormattedDate(calendar)
+        } else {
+            binding.timeZoneDate.beGone()
         }
     }
 }

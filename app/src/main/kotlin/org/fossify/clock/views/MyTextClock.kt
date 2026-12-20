@@ -8,6 +8,8 @@ import android.util.AttributeSet
 import android.widget.TextClock
 import androidx.annotation.AttrRes
 import org.fossify.clock.extensions.config
+import org.fossify.clock.helpers.dayPeriodSuffixStart
+import org.fossify.clock.helpers.hasDayPeriodPattern
 import org.fossify.commons.extensions.applyFontToTextView
 import java.text.DateFormatSymbols
 
@@ -23,11 +25,8 @@ class MyTextClock @JvmOverloads constructor(
         if (!isInEditMode) context.applyFontToTextView(this)
     }
 
-    private val amPmStrings by lazy {
-        DateFormatSymbols.getInstance(
-            resources.configuration.locales[0]
-        ).amPmStrings
-    }
+    private var symbolsLocale: java.util.Locale? = null
+    private var amPmStrings: Array<String> = emptyArray()
 
     private var reenter = false
 
@@ -37,41 +36,26 @@ class MyTextClock @JvmOverloads constructor(
             return
         }
 
-        if (context.config.use24HourFormat || text.isNullOrEmpty()) {
+        if (context.config.use24HourFormat || text.isNullOrEmpty() || !hasDayPeriodPattern(format12Hour)) {
             super.setText(text, type)
             return
         }
-
-        val full = text.toString()
-        var amPmPosition = -1
-        var amPmString: String? = null
-        for (s in amPmStrings) {
-            if (s.isNotEmpty()) {
-                val i = full.indexOf(s, ignoreCase = true)
-                if (i != -1) {
-                    amPmPosition = i
-                    amPmString = s
-                    break
-                }
-            }
+        val locale = resources.configuration.locales[0]
+        if (symbolsLocale != locale) {
+            symbolsLocale = locale
+            amPmStrings = DateFormatSymbols.getInstance(locale).amPmStrings
         }
 
-        if (amPmPosition != -1 && amPmString != null) {
+        val full = text.toString()
+        val position = amPmStrings.mapNotNull { dayPeriodSuffixStart(full, it) }.minOrNull()
+        if (position != null) {
             val spannable = SpannableString(text)
-            val startIndex = if (amPmPosition > 0 && full[amPmPosition - 1].isWhitespace()) {
-                amPmPosition - 1
-            } else {
-                amPmPosition
-            }
-            val endIndex = amPmPosition + amPmString.length
-            if (startIndex < endIndex) {
-                spannable.setSpan(
-                    RelativeSizeSpan(AM_PM_SCALE),
-                    startIndex,
-                    endIndex,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
-            }
+            spannable.setSpan(
+                RelativeSizeSpan(AM_PM_SCALE),
+                position,
+                full.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
 
             reenter = true
 

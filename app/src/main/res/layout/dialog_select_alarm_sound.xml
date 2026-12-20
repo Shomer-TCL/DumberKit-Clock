@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Overrides Commons' dialog_select_alarm_sound (same ids) to put OK / Cancel on the right, see DpadSideActionsScrollView -->
+<!-- Overrides Commons' dialog_select_alarm_sound (same ids) to put OK / Cancel at the layout end, see DpadSideActionsScrollView -->
 <org.fossify.clock.views.DpadSideActionsScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/dialog_select_alarm_scrollview"
     android:layout_width="match_parent"

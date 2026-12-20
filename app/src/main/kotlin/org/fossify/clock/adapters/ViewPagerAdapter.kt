@@ -14,6 +14,7 @@ import org.fossify.commons.models.AlarmSound
 
 class ViewPagerAdapter(fm: FragmentManager) : FragmentStatePagerAdapter(fm) {
     private val fragments = HashMap<Int, Fragment>()
+    private var queuedTimerId: Int? = null
 
     override fun getItem(position: Int): Fragment {
         return getFragment(position)
@@ -23,6 +24,10 @@ class ViewPagerAdapter(fm: FragmentManager) : FragmentStatePagerAdapter(fm) {
         val fragment = super.instantiateItem(container, position)
         if (fragment is Fragment) {
             fragments[position] = fragment
+            if (fragment is TimerFragment) {
+                queuedTimerId?.let(fragment::updatePosition)
+                queuedTimerId = null
+            }
         }
         return fragment
     }
@@ -57,7 +62,9 @@ class ViewPagerAdapter(fm: FragmentManager) : FragmentStatePagerAdapter(fm) {
     }
 
     fun updateTimerPosition(timerId: Int) {
-        (fragments[TAB_TIMER_INDEX] as? TimerFragment)?.updatePosition(timerId)
+        val screen = fragments[TAB_TIMER_INDEX] as? TimerFragment
+        if (screen == null) queuedTimerId = timerId.takeIf { it > 0 }
+        else screen.updatePosition(timerId)
     }
 
     fun startStopWatch() {

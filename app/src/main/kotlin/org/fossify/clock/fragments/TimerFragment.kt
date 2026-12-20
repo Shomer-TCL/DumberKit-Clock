@@ -37,19 +37,31 @@ import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
 
 class TimerFragment : Fragment(), DpadScreen {
-    companion object {
-        private const val INVALID_POSITION = -1
-    }
-
     private lateinit var binding: FragmentTimerBinding
     private lateinit var timerAdapter: TimerAdapter
-    private var timerPositionToScrollTo = INVALID_POSITION
+    private val pendingTimer = TimerTarget()
+    private val listRequests = AlarmSummaryRequests()
+    private var editorOwner: Any? = null
     private var currentEditAlarmDialog: EditTimerDialog? = null
     private var wereTimersShown = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         EventBus.getDefault().register(this)
+    }
+
+    override fun onDestroyView() {
+        listRequests.begin()
+        pendingTimer.clear()
+        timerAdapter.cancelKeyPress()
+        editorOwner = null
+        currentEditAlarmDialog = null
+        super.onDestroyView()
+    }
+
+    override fun cancelDpadPress() {
+        pendingTimer.clear()
+        if (this::timerAdapter.isInitialized) timerAdapter.cancelKeyPress()
     }
 
     override fun onDestroy() {
@@ -81,21 +93,25 @@ class TimerFragment : Fragment(), DpadScreen {
             timersAdd.root.setOnClickListener { addTimer() }
         }
 
+        wereTimersShown = false
         initOrUpdateAdapter()
         refreshTimers()
 
-        // the initial timer is created asynchronously at first launch, make sure we show it once created
+        // The initial timer is created asynchronously at first launch.
+        val screen = binding
         if (context?.config?.appRunCount == 1) {
             Handler(Looper.getMainLooper()).postDelayed({
-                refreshTimers()
+                if (view === screen.root) {
+                    refreshTimers()
+                }
             }, 1000)
         }
 
-        return binding.root
+        return screen.root
     }
 
     private fun initOrUpdateAdapter() {
-        if (this::timerAdapter.isInitialized) {
+        if (this::timerAdapter.isInitialized && binding.timersList.adapter === timerAdapter) {
             timerAdapter.updatePrimaryColor()
             timerAdapter.updateBackgroundColor(requireContext().getProperBackgroundColor())
             timerAdapter.updateTextColor(requireContext().getProperTextColor())
@@ -120,79 +136,75 @@ class TimerFragment : Fragment(), DpadScreen {
 
     fun showSortingDialog() {
         ChangeTimerSortDialog(activity as SimpleActivity) {
-            refreshTimers(
-                animate = false // disable sorting animations for now.
-            )
+            refreshTimers()
         }
     }
 
-    private fun getSortedTimers(callback: (List<Timer>) -> Unit) {
-        activity?.timerHelper?.getTimers { timers ->
-            val safeContext = context ?: return@getTimers
-            val sortedTimers = when (safeContext.config.timerSort) {
+    private fun refreshTimers() {
+        if (!this::binding.isInitialized) return
+        val screen = binding
+        val screenActivity = activity ?: return
+        val request = listRequests.begin()
+        val settings = screenActivity.config
+        val sort = settings.timerSort
+        val custom = settings.timersCustomSorting
+        screenActivity.timerHelper.readTimers { result ->
+            val timers = result.getOrNull() ?: return@readTimers
+            val sorted = when (sort) {
                 SORT_BY_TIMER_DURATION -> timers.sortedBy { it.seconds }
                 SORT_BY_DATE_CREATED -> timers.sortedBy { it.id }
-                SORT_BY_CUSTOM -> {
-                    val customTimersSortOrderString = activity?.config?.timersCustomSorting
-                    if (customTimersSortOrderString == "") {
-                        timers.sortedBy { it.id }
-                    } else {
-                        val customTimersSortOrder =
-                            customTimersSortOrderString?.split(", ")?.map { it.toInt() }!!
-                        val timersIdValueMap = timers.associateBy { it.id }
-
-                        val sortedTimers: ArrayList<Timer> = ArrayList()
-                        customTimersSortOrder.map { id ->
-                            if (timersIdValueMap[id] != null) {
-                                sortedTimers.add(timersIdValueMap[id] as Timer)
-                            }
-                        }
-
-                        (sortedTimers + timers.filter { it !in sortedTimers }) as ArrayList<Timer>
-                    }
-                }
-
+                SORT_BY_CUSTOM -> stableCustomOrder(timers.sortedBy { it.id }, custom) { it.id }
                 else -> timers
             }
 
-            activity?.runOnUiThread {
-                callback(sortedTimers)
+            screenActivity.runOnUiThread {
+                if (view !== screen.root || !listRequests.isCurrent(request)) return@runOnUiThread
+                val adapter = timerAdapter
+                adapter.submitList(sorted.toMutableList()) {
+                    screen.root.post afterList@{
+                        if (view !== screen.root || screen.timersList.adapter !== adapter) return@afterList
+                        screen.timersPlaceholder.beVisibleIf(adapter.itemCount == 0)
+                        if (pendingTimer.current != null) {
+                            seekCurrentTimer(screen, adapter)
+                        } else if (adapter.itemCount != 0 && screen.timersAdd.root.isFocused && !wereTimersShown) {
+                            screen.timersList.focusItem(0) {
+                                mayMoveInitialTimerFocus(
+                                    sameScreen = view === screen.root,
+                                    visibleFocusedWindow = screen.root.isShown && screen.root.hasWindowFocus(),
+                                    addRowStillFocused = screen.timersAdd.root.isFocused && pendingTimer.current == null,
+                                )
+                            }
+                        }
+                        if (adapter.itemCount != 0) wereTimersShown = true
+                    }
+                }
             }
         }
     }
 
-    private fun refreshTimers(animate: Boolean = true) {
-        getSortedTimers { timers ->
-            with(binding.timersList) {
-                val originalAnimator = itemAnimator
-                if (!animate) {
-                    itemAnimator = null
-                }
-
-                timerAdapter.submitList(timers.toMutableList()) {
-                    view?.post {
-                        if (timerPositionToScrollTo != INVALID_POSITION &&
-                            timerAdapter.itemCount > timerPositionToScrollTo
-                        ) {
-                            smoothScrollToPosition(timerPositionToScrollTo)
-                            timerPositionToScrollTo = INVALID_POSITION
-                        }
-
-                        if (!animate) {
-                            itemAnimator = originalAnimator
-                        }
-                    }
-                }
-                binding.timersPlaceholder.beVisibleIf(timers.isEmpty())
-
-                // the screen can be opened before the timers are loaded, the "+" row got the focus then: the first
-                // timer takes it over once they show up
-                if (timers.isNotEmpty() && binding.timersAdd.root.isFocused && !wereTimersShown) {
-                    binding.timersList.post { binding.timersList.focusItem(0) }
-                }
-                wereTimersShown = wereTimersShown || timers.isNotEmpty()
+    private fun seekCurrentTimer(screen: FragmentTimerBinding, adapter: TimerAdapter) {
+        val request = pendingTimer.current ?: return
+        if (view !== screen.root || !screen.root.isShown || screen.timersList.adapter !== adapter) return
+        val list = screen.timersList
+        fun focusNow(attemptsLeft: Int) {
+            if (!pendingTimer.owns(request) || view !== screen.root || list.adapter !== adapter || !screen.root.isShown) return
+            // Re-resolve after layout as the live list may have sorted again.
+            val position = pendingTimer.position(request, adapter::getItemKeyPosition)
+            if (position < 0) {
+                pendingTimer.clear()
+                return
+            }
+            val row = list.findViewHolderForAdapterPosition(position)?.takeIf { it.itemId == request.id.toLong() }?.itemView
+            if (row != null && list.hasWindowFocus() && row.requestFocusFromTouch()) {
+                pendingTimer.clear()
+            } else if (attemptsLeft > 0) {
+                if (row == null) list.scrollToPosition(position)
+                list.postDelayed({ focusNow(attemptsLeft - 1) }, 40L)
+            } else if (pendingTimer.owns(request)) {
+                pendingTimer.clear()
             }
         }
+        focusNow(8)
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN)
@@ -205,22 +217,29 @@ class TimerFragment : Fragment(), DpadScreen {
     }
 
     fun updatePosition(timerId: Int) {
-        getSortedTimers { timers ->
-            val position = timers.indexOfFirst { it.id == timerId }
-            if (position != INVALID_POSITION) {
-                if (timerAdapter.itemCount > position) {
-                    binding.timersList.smoothScrollToPosition(position)
-                } else {
-                    timerPositionToScrollTo = position
-                }
-            }
-        }
+        pendingTimer.replace(timerId)
+        if (timerId > 0 && view != null) refreshTimers()
     }
 
     private fun openEditTimer(timer: Timer) {
-        currentEditAlarmDialog = EditTimerDialog(activity as SimpleActivity, timer) {
-            currentEditAlarmDialog = null
-            refreshTimers()
+        val safeActivity = activity as? SimpleActivity ?: return
+        val owner = Any()
+        editorOwner = owner
+        currentEditAlarmDialog = EditTimerDialog(
+            safeActivity,
+            timer,
+            onCancel = {
+                if (editorOwner === owner) {
+                    editorOwner = null
+                    currentEditAlarmDialog = null
+                }
+            },
+        ) {
+            if (editorOwner === owner) {
+                editorOwner = null
+                currentEditAlarmDialog = null
+                refreshTimers()
+            }
         }
     }
 }

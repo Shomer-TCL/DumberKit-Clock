@@ -6,8 +6,10 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
-import android.text.TextUtils
 import org.fossify.clock.extensions.cancelAlarmClock
+import org.fossify.clock.extensions.forgetSnooze
+import org.fossify.clock.extensions.forgetRecurringSkip
+import org.fossify.clock.extensions.upcomingAlarmLock
 import org.fossify.clock.extensions.createNewAlarm
 import org.fossify.clock.models.Alarm
 import org.fossify.commons.extensions.getIntValue
@@ -82,29 +84,45 @@ class DBHelper private constructor(
         return db.insert(ALARMS_TABLE_NAME, null, values).toInt()
     }
 
-    fun updateAlarm(alarm: Alarm): Boolean {
+    fun updateAlarm(alarm: Alarm): Boolean = synchronized(upcomingAlarmLock) {
         val selectionArgs = arrayOf(alarm.id.toString())
         val values = fillAlarmContentValues(alarm)
         val selection = "$COL_ID = ?"
-        return mDb.update(ALARMS_TABLE_NAME, values, selection, selectionArgs) == 1
+        (mDb.update(ALARMS_TABLE_NAME, values, selection, selectionArgs) == 1).also { updated ->
+            if (updated) {
+                context.forgetRecurringSkip(alarm.id)
+                context.forgetSnooze(alarm.id)
+            }
+        }
     }
 
-    fun updateAlarmEnabledState(id: Int, isEnabled: Boolean): Boolean {
+    internal fun updateAlarmIfUnchanged(expected: Alarm, replacement: Alarm): Boolean =
+        synchronized(upcomingAlarmLock) {
+            mayReplaceAlarmRow(expected, getAlarmWithId(expected.id), replacement) && updateAlarm(replacement)
+        }
+
+    fun updateAlarmEnabledState(id: Int, isEnabled: Boolean): Boolean = synchronized(upcomingAlarmLock) {
         val selectionArgs = arrayOf(id.toString())
         val values = ContentValues()
         values.put(COL_IS_ENABLED, isEnabled)
         val selection = "$COL_ID = ?"
-        return mDb.update(ALARMS_TABLE_NAME, values, selection, selectionArgs) == 1
+        (mDb.update(ALARMS_TABLE_NAME, values, selection, selectionArgs) == 1).also { updated ->
+            if (updated) {
+                context.forgetRecurringSkip(id)
+                context.forgetSnooze(id)
+            }
+        }
     }
 
-    fun deleteAlarms(alarms: ArrayList<Alarm>) {
-        alarms.filter { it.isEnabled }.forEach {
-            context.cancelAlarmClock(it)
-        }
-
-        val args = TextUtils.join(", ", alarms.map { it.id.toString() })
-        val selection = "$ALARMS_TABLE_NAME.$COL_ID IN ($args)"
-        mDb.delete(ALARMS_TABLE_NAME, selection, null)
+    internal fun deleteAlarmIfUnchanged(expected: Alarm): Boolean = synchronized(upcomingAlarmLock) {
+        val current = getAlarmWithId(expected.id)
+        deleteExactAlarmRow(expected, current, persist = { row ->
+            mDb.delete(ALARMS_TABLE_NAME, "$COL_ID = ?", arrayOf(row.id.toString())) == 1
+        }, onDeleted = { row ->
+            runCatching { context.cancelAlarmClock(row) }
+            runCatching { context.forgetRecurringSkip(row.id) }
+            runCatching { context.forgetSnooze(row.id) }
+        })
     }
 
     fun getAlarmWithId(id: Int) = getAlarms().firstOrNull { it.id == id }
@@ -178,4 +196,16 @@ class DBHelper private constructor(
 
         return alarms
     }
+}
+
+/** Cancel scheduler and preference state only after the same confirmed row has been removed. */
+internal fun deleteExactAlarmRow(
+    expected: Alarm,
+    current: Alarm?,
+    persist: (Alarm) -> Boolean,
+    onDeleted: (Alarm) -> Unit,
+): Boolean {
+    if (expected.id <= 0 || current == null || current != expected || !persist(current)) return false
+    onDeleted(current)
+    return true
 }

@@ -26,10 +26,12 @@ import org.fossify.clock.extensions.dbHelper
 import org.fossify.clock.extensions.firstDayOrder
 import org.fossify.clock.extensions.handleFullScreenNotificationsPermission
 import org.fossify.clock.extensions.updateWidgets
+import org.fossify.clock.extensions.upcomingAlarmLock
 import org.fossify.clock.helpers.DEFAULT_ALARM_MINUTES
 import org.fossify.clock.helpers.SORT_BY_ALARM_TIME
 import org.fossify.clock.helpers.SORT_BY_DATE_AND_TIME
 import org.fossify.clock.helpers.getTomorrowBit
+import org.fossify.clock.helpers.getCurrentDayMinutes
 import org.fossify.clock.interfaces.ToggleAlarmInterface
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.AlarmEvent
@@ -49,8 +51,11 @@ import org.greenrobot.eventbus.ThreadMode
 class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
     private var wereAlarmsLoaded = false
     private var focusFirstWhenLoaded = false
+    private val listRequests = AlarmSummaryRequests()
+    private var focusGeneration = Any()
     private var alarms = ArrayList<Alarm>()
     private var currentEditAlarmDialog: EditAlarmDialog? = null
+    private val toggleRequests = mutableMapOf<Int, Any>()
 
     private lateinit var binding: FragmentAlarmBinding
 
@@ -59,6 +64,7 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
         container: ViewGroup?,
         savedInstanceState: Bundle?,
     ): View {
+        wereAlarmsLoaded = false
         binding = FragmentAlarmBinding.inflate(inflater, container, false)
         return binding.root
     }
@@ -98,6 +104,19 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
         setupAlarms()
     }
 
+    override fun onDestroyView() {
+        cancelDpadPress()
+        toggleRequests.clear()
+        currentEditAlarmDialog = null
+        super.onDestroyView()
+    }
+
+    override fun cancelDpadPress() {
+        focusFirstWhenLoaded = false
+        focusGeneration = Any()
+        if (this::binding.isInitialized) (binding.alarmsList.adapter as? AlarmsAdapter)?.cancelTogglePress()
+    }
+
     /** The first alarm (or the "+" row without alarms); opened before they're loaded, it waits for them. */
     override fun focusFirst(): Boolean {
         if (!wereAlarmsLoaded || view == null) {
@@ -105,12 +124,18 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
             return true
         }
 
-        binding.alarmFragment.scrollTo(0, 0)
-        if (alarms.isEmpty() || !binding.alarmsList.focusItem(0)) {
-            binding.alarmsAdd.root.requestFocus()
+        val screen = binding
+        val ticket = focusGeneration
+        if (!ownsFocusRequest(screen, ticket)) return false
+        screen.alarmFragment.scrollTo(0, 0)
+        if (alarms.isEmpty() || !screen.alarmsList.focusItem(0) { ownsFocusRequest(screen, ticket) }) {
+            screen.alarmsAdd.root.requestFocus()
         }
         return true
     }
+
+    private fun ownsFocusRequest(screen: FragmentAlarmBinding, ticket: Any): Boolean =
+        view === screen.root && screen.root.isShown && focusGeneration === ticket
 
     /** Delete for the focused alarm (OK opens it, left / right switch it), then add and sort. */
     override fun getDpadMenuItems(): List<Pair<Int, () -> Unit>> {
@@ -153,24 +178,7 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
                 })
 
                 SORT_BY_CUSTOM -> {
-                    val customAlarmsSortOrderString = activity?.config?.alarmsCustomSorting
-                    if (customAlarmsSortOrderString == "") {
-                        newAlarms.sortBy { it.id }
-                    } else {
-                        val customAlarmsSortOrder: List<Int> =
-                            customAlarmsSortOrderString?.split(", ")?.map { it.toInt() }!!
-                        val alarmsIdValueMap = newAlarms.associateBy { it.id }
-
-                        val sortedAlarms: ArrayList<Alarm> = ArrayList()
-                        customAlarmsSortOrder.map { id ->
-                            if (alarmsIdValueMap[id] != null) {
-                                sortedAlarms.add(alarmsIdValueMap[id] as Alarm)
-                            }
-                        }
-
-                        newAlarms =
-                            (sortedAlarms + newAlarms.filter { it !in sortedAlarms }) as ArrayList<Alarm>
-                    }
+                    newAlarms = ArrayList(stableCustomOrder(newAlarms.sortedBy { it.id }, safeContext.config.alarmsCustomSorting) { it.id })
                 }
             }
 
@@ -181,7 +189,11 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
     }
 
     private fun setupAlarms() {
+        if (!this::binding.isInitialized || view !== binding.root) return
+        val screen = binding
+        val load = listRequests.begin()
         getSortedAlarms { sortedAlarms ->
+            if (view !== screen.root || !listRequests.isCurrent(load)) return@getSortedAlarms
             val oldAlarms = alarms
             alarms = sortedAlarms
             val safeActivity = activity as? SimpleActivity ?: return@getSortedAlarms
@@ -212,7 +224,14 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
                 }
                 val newPosition = alarms.indexOfFirst { it.id == focusedAlarmId }
                 if (newPosition != -1) {
-                    binding.alarmsList.post { binding.alarmsList.focusItem(newPosition) }
+                    val ticket = focusGeneration
+                    screen.alarmsList.post {
+                        screen.alarmsList.focusItem(newPosition) {
+                            ownsFocusRequest(screen, ticket) && listRequests.isCurrent(load) &&
+                                alarms.getOrNull(newPosition)?.id == focusedAlarmId &&
+                                screen.root.hasWindowFocus()
+                        }
+                    }
                 }
             }
             binding.alarmsPlaceholder.beVisibleIf(alarms.isEmpty())
@@ -226,34 +245,55 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
     }
 
     private fun openEditAlarm(alarm: Alarm) {
-        currentEditAlarmDialog = EditAlarmDialog(activity as SimpleActivity, alarm) {
-            alarm.id = it
-            currentEditAlarmDialog = null
+        currentEditAlarmDialog = EditAlarmDialog(
+            activity as SimpleActivity,
+            alarm,
+            onDismiss = { currentEditAlarmDialog = null },
+        ) { saved ->
             setupAlarms()
-            checkAlarmState(alarm)
+            checkAlarmState(saved)
         }
     }
 
-    override fun alarmToggled(id: Int, isEnabled: Boolean) {
-        (activity as SimpleActivity).handleFullScreenNotificationsPermission { granted ->
-            if (granted) {
-                if (requireContext().dbHelper.updateAlarmEnabledState(id, isEnabled)) {
-                    val alarm = alarms.firstOrNull { it.id == id }
-                        ?: return@handleFullScreenNotificationsPermission
-                    alarm.isEnabled = isEnabled
-                    checkAlarmState(alarm)
-                    if (!alarm.isEnabled && alarm.oneShot) {
-                        requireContext().dbHelper.deleteAlarms(arrayListOf(alarm))
-                        setupAlarms()
-                    }
-                } else {
-                    requireActivity().toast(org.fossify.commons.R.string.unknown_error_occurred)
-                }
-                requireContext().updateWidgets()
-            } else {
-                setupAlarms()
-            }
+    override fun alarmToggled(expected: Alarm, isEnabled: Boolean) {
+        val screenActivity = activity as? SimpleActivity ?: return
+        val screen = view ?: return
+        val owner = Any()
+        val id = expected.id
+        toggleRequests[id] = owner
+        fun claim(): Boolean {
+            if (view !== screen || activity !== screenActivity || toggleRequests[id] !== owner) return false
+            toggleRequests.remove(id)
+            return true
         }
+        dispatchAlarmToggle(
+            enabling = isEnabled,
+            requestPermission = { onResult -> screenActivity.handleFullScreenNotificationsPermission(onResult) },
+            applyToggle = {
+                if (!claim()) return@dispatchAlarmToggle
+                val changed = runCatching {
+                    synchronized(upcomingAlarmLock) {
+                        val db = screenActivity.dbHelper
+                        val current = db.getAlarmWithId(id)
+                        val data = alarmToggleDraft(expected, current, isEnabled, getCurrentDayMinutes())
+                            ?: return@synchronized null
+                        if (!data.isEnabled && data.oneShot) {
+                            if (current == null || !db.deleteAlarmIfUnchanged(current)) return@synchronized null
+                        } else {
+                            if (!db.updateAlarm(data)) return@synchronized null
+                            if (!data.isEnabled) screenActivity.cancelAlarmClock(data)
+                        }
+                        data
+                    }
+                }.getOrNull()
+                if (changed?.isEnabled == true) checkAlarmState(changed)
+                if (changed == null) screenActivity.toast(org.fossify.commons.R.string.unknown_error_occurred)
+                screenActivity.updateWidgets()
+                setupAlarms()
+                (activity as? MainActivity)?.updateClockTabAlarm()
+            },
+            onDenied = { if (claim()) setupAlarms() },
+        )
     }
 
     private fun checkAlarmState(alarm: Alarm) {
@@ -273,5 +313,6 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
     @Subscribe(threadMode = ThreadMode.MAIN)
     fun onMessageEvent(@Suppress("unused") event: AlarmEvent.Refresh) {
         setupAlarms()
+        (activity as? MainActivity)?.updateClockTabAlarm()
     }
 }

@@ -7,6 +7,7 @@ import org.fossify.clock.activities.SimpleActivity
 import org.fossify.clock.databinding.ItemAddTimeZoneBinding
 import org.fossify.clock.extensions.config
 import org.fossify.clock.helpers.applyDpadFocusHighlight
+import org.fossify.clock.helpers.selectedTimeZoneIds
 import org.fossify.clock.models.MyTimeZone
 import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperPrimaryColor
@@ -20,9 +21,10 @@ class SelectTimeZonesAdapter(val activity: SimpleActivity, val timeZones: ArrayL
     var selectedKeys = HashSet<Int>()
 
     init {
-        val selectedTimeZones = config.selectedTimeZones
-        timeZones.forEachIndexed { index, myTimeZone ->
-            if (selectedTimeZones.contains(myTimeZone.id.toString())) {
+        val selectedTimeZones = selectedTimeZoneIds(config.selectedTimeZones)
+        setHasStableIds(true)
+        timeZones.forEach { myTimeZone ->
+            if (myTimeZone.id in selectedTimeZones) {
                 selectedKeys.add(myTimeZone.id)
             }
         }
@@ -50,6 +52,8 @@ class SelectTimeZonesAdapter(val activity: SimpleActivity, val timeZones: ArrayL
 
     override fun getItemCount() = timeZones.size
 
+    override fun getItemId(position: Int) = timeZones[position].id.toLong()
+
     inner class ViewHolder(private val binding: ItemAddTimeZoneBinding) : RecyclerView.ViewHolder(binding.root) {
         fun bindView(myTimeZone: MyTimeZone, textColor: Int, primaryColor: Int, backgroundColor: Int): View {
             val isSelected = selectedKeys.contains(myTimeZone.id)
@@ -69,8 +73,9 @@ class SelectTimeZonesAdapter(val activity: SimpleActivity, val timeZones: ArrayL
         }
 
         private fun viewClicked(myTimeZone: MyTimeZone) {
-            val isSelected = selectedKeys.contains(myTimeZone.id)
-            toggleItemSelection(!isSelected, adapterPosition)
+            val pos = bindingAdapterPosition
+            if (timeZones.getOrNull(pos)?.id != myTimeZone.id) return
+            toggleItemSelection(myTimeZone.id !in selectedKeys, pos)
         }
     }
 }

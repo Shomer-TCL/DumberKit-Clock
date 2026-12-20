@@ -19,6 +19,9 @@ import org.fossify.clock.BuildConfig
 import org.fossify.clock.R
 import org.fossify.clock.adapters.ViewPagerAdapter
 import org.fossify.clock.databinding.ActivityMainBinding
+import org.fossify.clock.dpad.OkPress
+import org.fossify.clock.dpad.OkPressKey
+import org.fossify.clock.dpad.ReleaseAction
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.getClosestEnabledAlarmString
@@ -31,6 +34,7 @@ import org.fossify.clock.helpers.Stopwatch
 import org.fossify.clock.helpers.applyDpadFocusHighlight
 import org.fossify.clock.helpers.dpadCompactTopBar
 import org.fossify.clock.helpers.dpadPopupMenu
+import org.fossify.clock.fragments.AlarmSummaryRequests
 import org.fossify.clock.models.TimerState
 import org.fossify.clock.extensions.handleFullScreenNotificationsPermission
 import org.fossify.clock.extensions.updateWidgets
@@ -83,7 +87,13 @@ private const val HOME_STATUS_INTERVAL_MS = 1000L
 class MainActivity : SimpleActivity() {
     override val dpadRows = true
     private var showingHome = true
+    private val homeDigitPress = OkPress()
+    private val screenKeyPress = ReleaseAction()
+    private var focusFallbackToken = Any()
     private var lastHomeRow: View? = null
+    private val homeAlarmRequests = AlarmSummaryRequests()
+    private val homeTimerRequests = AlarmSummaryRequests()
+    private var homeResumed = false
     private val homeHandler = Handler(Looper.getMainLooper())
     private val homeStatusUpdater = object : Runnable {
         override fun run() {
@@ -114,11 +124,17 @@ class MainActivity : SimpleActivity() {
 
         storeStateVariables()
         val openTab = intent.hasExtra(OPEN_TAB)
+        val timerToOpen = if (intent.getIntExtra(OPEN_TAB, -1) == TAB_TIMER) {
+            intent.getIntExtra(TIMER_ID, INVALID_TIMER_ID)
+        } else {
+            INVALID_TIMER_ID
+        }
         initFragments()
         setupTabs()
         setupHome()
         if (openTab) {
             showScreen(binding.viewPager.currentItem)
+            if (timerToOpen > 0) getViewPagerAdapter()?.updateTimerPosition(timerToOpen)
         } else {
             showHome()
         }
@@ -173,6 +189,8 @@ class MainActivity : SimpleActivity() {
         setupTabColors()
         checkShortcuts()
         updateHomeColors()
+        homeResumed = true
+        updateAlarmStatus()
         homeHandler.post(homeStatusUpdater)
     }
 
@@ -214,6 +232,11 @@ class MainActivity : SimpleActivity() {
     }
 
     override fun onPause() {
+        homeResumed = false
+        invalidateHomeStatus()
+        cancelScreenInput()
+        getCurrentScreen()?.cancelDpadPress()
+        homeDigitPress.cancel()
         super.onPause()
         homeHandler.removeCallbacks(homeStatusUpdater)
         storeStateVariables()
@@ -264,6 +287,12 @@ class MainActivity : SimpleActivity() {
         }
     }
 
+    internal fun showingClock(): Boolean =
+        !showingHome && binding.viewPager.currentItem == TAB_CLOCK_INDEX
+
+    internal fun showingStopwatch(): Boolean =
+        !showingHome && binding.viewPager.currentItem == TAB_STOPWATCH_INDEX
+
     fun updateClockTabAlarm() {
         getViewPagerAdapter()?.updateClockTabAlarm()
     }
@@ -274,16 +303,12 @@ class MainActivity : SimpleActivity() {
         val viewPagerAdapter = ViewPagerAdapter(supportFragmentManager)
         binding.viewPager.adapter = viewPagerAdapter
         binding.viewPager.onPageChangeListener {
+            cancelScreenInput()
             binding.mainTabsHolder.getTabAt(it)?.select()
         }
 
         val tabToOpen = intent.getIntExtra(OPEN_TAB, config.defaultTab)
         intent.removeExtra(OPEN_TAB)
-        if (tabToOpen == TAB_TIMER) {
-            val timerId = intent.getIntExtra(TIMER_ID, INVALID_TIMER_ID)
-            viewPagerAdapter.updateTimerPosition(timerId)
-        }
-
         if (tabToOpen == TAB_STOPWATCH) {
             config.toggleStopwatch = intent.getBooleanExtra(TOGGLE_STOPWATCH, false)
         }
@@ -329,6 +354,7 @@ class MainActivity : SimpleActivity() {
                 )
             },
             tabSelectedAction = {
+                if (binding.viewPager.currentItem != it.position) getCurrentScreen()?.cancelDpadPress()
                 binding.viewPager.currentItem = it.position
                 updateBottomTabItemColors(
                     view = it.customView,
@@ -407,6 +433,9 @@ class MainActivity : SimpleActivity() {
     }
 
     private fun showHome() {
+        cancelScreenInput()
+        getCurrentScreen()?.cancelDpadPress()
+        homeDigitPress.cancel()
         showingHome = true
         // invisible, not gone: the screens stay laid out, so one opens with its items already there (no flicker of
         // the focus over a half-built screen)
@@ -421,6 +450,11 @@ class MainActivity : SimpleActivity() {
     /** On the phone the window gets the focus only after the home list was shown: focus a row then. */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) {
+            cancelScreenInput()
+            getCurrentScreen()?.cancelDpadPress()
+            homeDigitPress.cancel()
+        }
         if (hasFocus && (currentFocus == null || currentFocus is NestedScrollView)) {
             if (showingHome) {
                 (lastHomeRow ?: binding.homeClock).requestFocusFromTouch()
@@ -430,7 +464,16 @@ class MainActivity : SimpleActivity() {
         }
     }
 
+    private fun cancelScreenInput() {
+        screenKeyPress.cancel()
+        focusFallbackToken = Any()
+    }
+
     private fun showScreen(index: Int) {
+        invalidateHomeStatus()
+        cancelScreenInput()
+        getCurrentScreen()?.cancelDpadPress()
+        homeDigitPress.cancel()
         showingHome = false
         binding.viewPager.beVisible()
         binding.viewPager.setCurrentItem(index, false)
@@ -447,15 +490,26 @@ class MainActivity : SimpleActivity() {
             }
         )
         if (!focusedByScreen) {
-            binding.viewPager.post { binding.viewPager.requestFocus() }
+            val fallback = focusFallbackToken
+            binding.viewPager.post {
+                if (fallback === focusFallbackToken && !showingHome && hasWindowFocus() &&
+                    binding.viewPager.currentItem == index &&
+                    (currentFocus == null || currentFocus is NestedScrollView)
+                ) {
+                    binding.viewPager.requestFocus()
+                }
+            }
         }
+    }
+
+    private fun invalidateHomeStatus() {
+        homeTimerRequests.begin()
+        homeAlarmRequests.begin()
     }
 
     /** Current time, running stopwatch and timer, refreshed every second while the list is shown. */
     private fun updateHomeStatus() {
-        if (!showingHome) {
-            return
-        }
+        if (!showingHome || !homeResumed) return
 
         val pattern = if (config.use24HourFormat) FORMAT_24H else FORMAT_12H
         binding.homeClockStatus.text = SimpleDateFormat(pattern, Locale.getDefault()).format(Date())
@@ -465,7 +519,9 @@ class MainActivity : SimpleActivity() {
             Stopwatch.totalTime.getFormattedDuration()
         }
 
-        timerHelper.getTimers { timers ->
+        val request = homeTimerRequests.begin()
+        timerHelper.readTimers { result ->
+            val timers = result.getOrNull() ?: return@readTimers
             val remaining = timers.mapNotNull {
                 when (val state = it.state) {
                     is TimerState.Running -> state.tick
@@ -475,15 +531,21 @@ class MainActivity : SimpleActivity() {
             }.minOrNull()
 
             runOnUiThread {
-                binding.homeTimerStatus.text = remaining?.getFormattedDuration() ?: ""
+                if (showingHome && homeResumed && homeTimerRequests.isCurrent(request)) {
+                    binding.homeTimerStatus.text = remaining?.getFormattedDuration() ?: ""
+                }
             }
         }
     }
 
     private fun updateAlarmStatus() {
+        if (!showingHome || !homeResumed) return
+        val request = homeAlarmRequests.begin()
         getClosestEnabledAlarmString { nextAlarm ->
             runOnUiThread {
-                binding.homeAlarmStatus.text = nextAlarm
+                if (nextAlarm != null && showingHome && homeResumed && homeAlarmRequests.isCurrent(request)) {
+                    binding.homeAlarmStatus.text = nextAlarm
+                }
             }
         }
     }
@@ -509,27 +571,43 @@ class MainActivity : SimpleActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // act on key up: a popup, dialog or screen opened on key down would get the key up and stop reacting to keys
-        val isKeyUp = event.action == KeyEvent.ACTION_UP && !event.isCanceled
+        interruptOkHoldForOtherKey(event)
+        val freshDown = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        if (freshDown) {
+            cancelScreenInput()
+            homeDigitPress.cancel()
+            if (event.keyCode != KeyEvent.KEYCODE_DPAD_CENTER &&
+                event.keyCode != KeyEvent.KEYCODE_ENTER &&
+                event.keyCode != KeyEvent.KEYCODE_NUMPAD_ENTER
+            ) {
+                getCurrentScreen()?.cancelDpadPress()
+            }
+        }
+        // A popup or a screen opened on down would receive the following key-up itself.
+        // Pair the release with the screen that received the down; Home keeps Android's normal Back.
+        val menuKey = event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_SOFT_LEFT
+        if (menuKey || (event.keyCode == KeyEvent.KEYCODE_BACK && !showingHome)) {
+            val owner = if (showingHome) null else binding.viewPager
+            val key = OkPressKey(event.keyCode, event.deviceId, event.downTime)
+            val focused = hasWindowFocus()
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> screenKeyPress.down(key, owner, focused, event.isCanceled, !freshDown)
+                KeyEvent.ACTION_UP -> if (screenKeyPress.up(key, owner, focused, event.isCanceled)) {
+                    if (menuKey) showScreenMenu() else showHome()
+                }
+            }
+            return true
+        }
+
         when (event.keyCode) {
-            // the Flip 2 has no Menu key: the left soft key opens the same menu
-            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SOFT_LEFT -> {
-                if (isKeyUp) {
-                    showScreenMenu()
-                }
-                return true
-            }
-
-            KeyEvent.KEYCODE_BACK -> if (!showingHome) {
-                if (isKeyUp) {
-                    showHome()
-                }
-                return true
-            }
-
             in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_5 -> if (showingHome) {
-                if (isKeyUp) {
-                    homeRows[event.keyCode - KeyEvent.KEYCODE_1].performClick()
+                val row = homeRows[event.keyCode - KeyEvent.KEYCODE_1]
+                val key = OkPressKey(event.keyCode, event.deviceId, event.downTime)
+                if (freshDown && !event.isCanceled && hasWindowFocus()) {
+                    homeDigitPress.begin(key, row, null)
+                } else if (event.action == KeyEvent.ACTION_UP &&
+                    homeDigitPress.release(key, row, null, event.isCanceled || !hasWindowFocus())) {
+                    row.performClick()
                 }
                 return true
             }

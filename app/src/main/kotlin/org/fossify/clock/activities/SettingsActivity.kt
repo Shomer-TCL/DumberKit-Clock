@@ -1,8 +1,10 @@
 package org.fossify.clock.activities
 
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
@@ -12,26 +14,36 @@ import androidx.activity.result.contract.ActivityResultContracts
 import org.fossify.clock.R
 import org.fossify.clock.databinding.ActivitySettingsBinding
 import org.fossify.clock.dialogs.ExportDataDialog
+import org.fossify.clock.extensions.alarmManager
 import org.fossify.clock.extensions.config
+import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.openOverOtherAppsSettings
 import org.fossify.clock.extensions.dbHelper
 import org.fossify.clock.extensions.timerDb
 import org.fossify.clock.extensions.updateWidgets
+import org.fossify.clock.helpers.ALARM_NOTIFICATION_CHANNEL_ID
+import org.fossify.clock.helpers.AlarmAccess
+import org.fossify.clock.helpers.AlarmReadinessSetting
 import org.fossify.clock.helpers.DEFAULT_MAX_ALARM_REMINDER_SECS
 import org.fossify.clock.helpers.DEFAULT_MAX_TIMER_REMINDER_SECS
 import org.fossify.clock.helpers.EXPORT_BACKUP_MIME_TYPE
 import org.fossify.clock.helpers.ExportHelper
 import org.fossify.clock.helpers.IMPORT_BACKUP_MIME_TYPES
+import org.fossify.clock.helpers.BackupImportOutcome
 import org.fossify.clock.helpers.ImportHelper
 import org.fossify.clock.helpers.TAB_ALARM
 import org.fossify.clock.helpers.TAB_CLOCK
 import org.fossify.clock.helpers.TAB_STOPWATCH
 import org.fossify.clock.helpers.TAB_TIMER
-import org.fossify.clock.helpers.TimerHelper
 import org.fossify.clock.helpers.applyDpadFocusHighlight
 import org.fossify.clock.helpers.applyTouchInputSetting
+import org.fossify.clock.helpers.assessAlarmReadiness
 import org.fossify.clock.helpers.dpadCompactTopBar
+import org.fossify.clock.helpers.snoozeMinutesFromPicker
 import org.fossify.clock.models.AlarmTimerBackup
+import org.fossify.clock.models.AlarmEvent
+import org.fossify.clock.models.TimerEvent
+import org.greenrobot.eventbus.EventBus
 import org.fossify.commons.dialogs.RadioGroupDialog
 import org.fossify.commons.extensions.beGone
 import org.fossify.commons.extensions.beGoneIf
@@ -63,6 +75,7 @@ class SettingsActivity : SimpleActivity() {
     override val dpadRows = true
 
     private val binding: ActivitySettingsBinding by viewBinding(ActivitySettingsBinding::inflate)
+    private var exportPreflightRunning = false
     private val exportActivityResultLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument(EXPORT_BACKUP_MIME_TYPE)) { uri ->
             if (uri == null) return@registerForActivityResult
@@ -110,6 +123,7 @@ class SettingsActivity : SimpleActivity() {
         setupExportData()
         setupImportData()
         setupTouchInput()
+        setupAlarmReadiness()
         setupAlarmOverApps()
         updateTextColors(binding.settingsHolder)
 
@@ -163,6 +177,62 @@ class SettingsActivity : SimpleActivity() {
             binding.settingsTouchInput.toggle()
             config.dpadTouchEnabled = binding.settingsTouchInput.isChecked
             applyTouchInputSetting()
+        }
+    }
+
+    /** Status only; never asks for a permission or changes an alarm. */
+    private fun setupAlarmReadiness() {
+        val notifications = getSystemService(NotificationManager::class.java) ?: return
+        val readiness = assessAlarmReadiness(
+            sdk = Build.VERSION.SDK_INT,
+            exactAlarmsAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms(),
+            notificationsAllowed = notifications.areNotificationsEnabled(),
+            alarmChannelBlocked = notifications.getNotificationChannel(ALARM_NOTIFICATION_CHANNEL_ID)?.importance ==
+                NotificationManager.IMPORTANCE_NONE,
+            fullScreenAlertsAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || notifications.canUseFullScreenIntent(),
+        )
+        fun label(access: AlarmAccess) = getString(
+            when (access) {
+                AlarmAccess.ALLOWED -> R.string.dpad_allowed
+                AlarmAccess.BLOCKED -> R.string.dpad_alarm_access_blocked
+                AlarmAccess.NOT_REQUIRED -> R.string.dpad_alarm_no_separate_permission
+            }
+        )
+        binding.settingsAlarmReadiness.text = buildList {
+            add(getString(R.string.dpad_alarm_exact_status, label(readiness.exactAlarms)))
+            add(getString(R.string.dpad_alarm_notification_status, label(readiness.notifications)))
+            add(getString(R.string.dpad_alarm_full_screen_status, label(readiness.fullScreenAlerts)))
+            if (readiness.nextSetting != null) add(getString(R.string.dpad_alarm_readiness_open_settings))
+        }.joinToString("\n")
+
+        val row = binding.settingsAlarmReadinessHolder
+        val nextSetting = readiness.nextSetting
+        if (nextSetting != null) {
+            row.setOnClickListener { openAlarmReadinessSetting(nextSetting) }
+        } else {
+            row.setOnClickListener(null)
+        }
+        row.isClickable = nextSetting != null
+        row.isFocusable = nextSetting != null
+    }
+
+    private fun openAlarmReadinessSetting(setting: AlarmReadinessSetting) {
+        val packageUri = Uri.fromParts("package", packageName, null)
+        val intent = when (setting) {
+            AlarmReadinessSetting.EXACT_ALARMS -> Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri)
+            AlarmReadinessSetting.APP_NOTIFICATIONS -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            AlarmReadinessSetting.ALARM_CHANNEL -> Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, ALARM_NOTIFICATION_CHANNEL_ID)
+            AlarmReadinessSetting.FULL_SCREEN_ALERTS -> Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, packageUri)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            toast(org.fossify.commons.R.string.no_app_found)
+        } catch (_: SecurityException) {
+            toast(org.fossify.commons.R.string.no_app_found)
         }
     }
 
@@ -320,7 +390,7 @@ class SettingsActivity : SimpleActivity() {
                 curSeconds = config.snoozeTime * MINUTE_SECONDS,
                 isSnoozePicker = true
             ) {
-                config.snoozeTime = it / MINUTE_SECONDS
+                config.snoozeTime = snoozeMinutesFromPicker(it)
                 updateSnoozeText()
             }
         }
@@ -383,30 +453,51 @@ class SettingsActivity : SimpleActivity() {
         }
     }
 
+    private fun readBackupSnapshot(): AlarmTimerBackup? =
+        runCatching { AlarmTimerBackup(dbHelper.getAlarms(), timerDb.getTimers()) }.getOrNull()
+
     private fun exportData(outputUri: Uri) {
-        val alarms = dbHelper.getAlarms()
-        val timers = timerDb.getTimers()
-        if (alarms.isEmpty() && timers.isEmpty()) {
-            toast(org.fossify.commons.R.string.no_entries_for_exporting)
-        } else {
-            ExportHelper(this).exportData(
-                backup = AlarmTimerBackup(alarms, timers),
-                outputUri = outputUri,
-            ) {
-                toast(
-                    when (it) {
-                        ExportResult.EXPORT_OK -> org.fossify.commons.R.string.exporting_successful
-                        else -> org.fossify.commons.R.string.exporting_failed
-                    }
-                )
-            }
+        val snapshot = readBackupSnapshot()
+        if (snapshot == null) {
+            toast(org.fossify.commons.R.string.exporting_failed)
+            return
+        }
+        // The provider has already created the document. If rows disappeared while
+        // the picker was open, write a valid empty backup rather than leaving an empty file.
+        ExportHelper(this).exportData(backup = snapshot, outputUri = outputUri) {
+            toast(
+                when (it) {
+                    ExportResult.EXPORT_OK -> org.fossify.commons.R.string.exporting_successful
+                    else -> org.fossify.commons.R.string.exporting_failed
+                }
+            )
         }
     }
 
     private fun tryExportData() {
-        ExportDataDialog(this, config.lastDataExportPath) { file ->
+        if (exportPreflightRunning) return
+        exportPreflightRunning = true
+        ensureBackgroundThread {
+            val snapshot = readBackupSnapshot()
+            runOnUiThread {
+                exportPreflightRunning = false
+                if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                    return@runOnUiThread
+                }
+                when {
+                    snapshot == null -> toast(org.fossify.commons.R.string.exporting_failed)
+                    snapshot.alarms.isEmpty() && snapshot.timers.isEmpty() ->
+                        toast(org.fossify.commons.R.string.no_entries_for_exporting)
+                    else -> launchExportDialog()
+                }
+            }
+        }
+    }
+
+    private fun launchExportDialog() {
+        ExportDataDialog(this) { suggestedName ->
             try {
-                exportActivityResultLauncher.launch(file.name)
+                exportActivityResultLauncher.launch(suggestedName)
             } catch (@Suppress("SwallowedException") _: ActivityNotFoundException) {
                 toast(
                     id = org.fossify.commons.R.string.system_service_disabled,
@@ -428,14 +519,20 @@ class SettingsActivity : SimpleActivity() {
         val result = ImportHelper(
             context = this,
             dbHelper = dbHelper,
-            timerHelper = TimerHelper(this)
+            timerDao = timerDb,
+            scheduleImportedAlarm = { alarmController.scheduleNextOccurrence(it) },
         ).importData(uri)
 
+        if (result == BackupImportOutcome.IMPORTED || result == BackupImportOutcome.PARTIAL) {
+            EventBus.getDefault().post(AlarmEvent.Refresh)
+            EventBus.getDefault().post(TimerEvent.Refresh)
+        }
         toast(
             when (result) {
-                ImportHelper.ImportResult.IMPORT_OK -> org.fossify.commons.R.string.importing_successful
-                ImportHelper.ImportResult.IMPORT_INCOMPLETE -> org.fossify.commons.R.string.no_new_entries_for_importing
-                ImportHelper.ImportResult.IMPORT_FAIL -> org.fossify.commons.R.string.no_items_found
+                BackupImportOutcome.IMPORTED -> org.fossify.commons.R.string.importing_successful
+                BackupImportOutcome.NO_NEW_ENTRIES -> org.fossify.commons.R.string.no_new_entries_for_importing
+                BackupImportOutcome.PARTIAL -> R.string.backup_import_partial
+                BackupImportOutcome.FAILED -> R.string.backup_import_failed
             }
         )
     }

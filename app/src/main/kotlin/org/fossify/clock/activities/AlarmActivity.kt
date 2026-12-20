@@ -14,12 +14,15 @@ import android.view.WindowManager
 import android.view.animation.AnimationUtils
 import org.fossify.clock.R
 import org.fossify.clock.databinding.ActivityAlarmBinding
+import org.fossify.clock.dpad.OkPressKey
+import org.fossify.clock.dpad.ReleaseAction
 import org.fossify.clock.extensions.alarmController
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.dbHelper
 import org.fossify.clock.extensions.getFormattedTime
 import org.fossify.clock.helpers.ALARM_ID
 import org.fossify.clock.helpers.getPassedSeconds
+import org.fossify.clock.helpers.snoozeMinutesFromPicker
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.AlarmEvent
 import org.fossify.commons.extensions.applyColorFilter
@@ -49,6 +52,9 @@ class AlarmActivity : SimpleActivity() {
     private val swipeGuideFadeHandler = Handler(Looper.getMainLooper())
     private var alarm: Alarm? = null
     private var didVibrate = false
+    private var snoozePickerOwner: Alarm? = null
+    private var listeningForStop = false
+    private val alarmKeyPress = ReleaseAction()
     private var dragDownX = 0f
 
     private val binding by viewBinding(ActivityAlarmBinding::inflate)
@@ -59,27 +65,33 @@ class AlarmActivity : SimpleActivity() {
         showOverLockscreen()
         updateTextColors(binding.root)
 
-        val id = intent.getIntExtra(ALARM_ID, -1)
-        alarm = dbHelper.getAlarmWithId(id)
-        if (alarm == null) {
-            finish()
-            return
-        }
+        if (!showAlarm(intent)) return
+        setupAlarmButtons()
+        setupKeys()
+        EventBus.getDefault().register(this)
+        listeningForStop = true
+    }
 
-        val label = alarm!!.label.ifEmpty {
-            getString(org.fossify.commons.R.string.alarm)
+    private fun showAlarm(request: Intent): Boolean {
+        val id = request.getIntExtra(ALARM_ID, -1)
+        val row = dbHelper.getAlarmWithId(id)?.takeIf { it.isEnabled }
+        if (row == null) {
+            finishActivity()
+            return false
         }
-
-        binding.reminderTitle.text = label
+        if (alarm?.id != id) {
+            alarm = row
+            snoozePickerOwner = null
+            didVibrate = false
+            dragDownX = 0f
+        }
+        binding.reminderTitle.text = row.label.ifEmpty { getString(org.fossify.commons.R.string.alarm) }
         binding.reminderText.text = getFormattedTime(
             passedSeconds = getPassedSeconds(),
             showSeconds = false,
             makeAmPmSmaller = false
         )
-
-        setupAlarmButtons()
-        setupKeys()
-        EventBus.getDefault().register(this)
+        return true
     }
 
     /** Keypad phones can't swipe: left / OK snooze and right dismisses, like the pictograms; no swipe hint. */
@@ -103,18 +115,33 @@ class AlarmActivity : SimpleActivity() {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
             KeyEvent.KEYCODE_BACK -> true
             KeyEvent.KEYCODE_DPAD_RIGHT -> false
-            else -> return super.dispatchKeyEvent(event)
+            else -> {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) alarmKeyPress.cancel()
+                return super.dispatchKeyEvent(event)
+            }
         }
 
-        if (event.action == KeyEvent.ACTION_UP && !event.isCanceled && !didVibrate) {
-            didVibrate = true
-            if (snooze) {
-                snoozeAlarm()
-            } else {
-                dismissAlarmAndFinish()
+        val owner = alarm?.takeUnless { didVibrate || isFinishing }
+        val key = OkPressKey(event.keyCode, event.deviceId, event.downTime)
+        val focused = hasWindowFocus()
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> alarmKeyPress.down(key, owner, focused, event.isCanceled, event.repeatCount != 0)
+            KeyEvent.ACTION_UP -> if (alarmKeyPress.up(key, owner, focused, event.isCanceled)) {
+                didVibrate = true
+                if (snooze) snoozeAlarm() else dismissAlarmAndFinish()
             }
         }
         return true
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (!hasFocus) alarmKeyPress.cancel()
+        super.onWindowFocusChanged(hasFocus)
+    }
+
+    override fun onPause() {
+        alarmKeyPress.cancel()
+        super.onPause()
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -142,6 +169,7 @@ class AlarmActivity : SimpleActivity() {
         binding.reminderDraggable.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    alarmKeyPress.cancel()
                     dragDownX = event.x
                     binding.reminderDraggableBackground.animate().alpha(0f)
                 }
@@ -164,6 +192,7 @@ class AlarmActivity : SimpleActivity() {
                 }
 
                 MotionEvent.ACTION_MOVE -> {
+                    if (maxDragX <= minDragX) return@setOnTouchListener true
                     binding.reminderDraggable.x = min(
                         a = maxDragX,
                         b = max(minDragX, event.rawX - dragDownX)
@@ -189,12 +218,16 @@ class AlarmActivity : SimpleActivity() {
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
+        alarmKeyPress.cancel()
         super.onConfigurationChanged(newConfig)
         setupAlarmButtons()
     }
 
     override fun onNewIntent(intent: Intent) {
+        alarmKeyPress.cancel()
         super.onNewIntent(intent)
+        setIntent(intent)
+        if (!showAlarm(intent)) return
         when (intent.action) {
             AlarmClock.ACTION_DISMISS_ALARM -> dismissAlarmAndFinish()
             AlarmClock.ACTION_SNOOZE_ALARM -> {
@@ -215,40 +248,40 @@ class AlarmActivity : SimpleActivity() {
     override fun onDestroy() {
         super.onDestroy()
         swipeGuideFadeHandler.removeCallbacksAndMessages(null)
-        EventBus.getDefault().unregister(this)
+        if (listeningForStop) EventBus.getDefault().unregister(this)
     }
 
     private fun snoozeAlarm(overrideSnoozeDuration: Int? = null) {
-        if (overrideSnoozeDuration != null) {
-            dismissAlarmAndFinish(overrideSnoozeDuration)
-        } else if (config.useSameSnooze) {
-            dismissAlarmAndFinish(config.snoozeTime)
-        } else {
-            alarmController.silenceAlarm(alarm!!.id)
-            showPickSecondsDialog(
-                curSeconds = config.snoozeTime * MINUTE_SECONDS,
-                isSnoozePicker = true,
-                // closing the picker (Back) snoozes for the usual time instead of turning the alarm off
-                cancelCallback = {
-                    dismissAlarmAndFinish(config.snoozeTime)
-                },
-                callback = {
-                    config.snoozeTime = it / MINUTE_SECONDS
-                    dismissAlarmAndFinish(config.snoozeTime)
-                }
-            )
+        val owner = alarm ?: return
+        if (overrideSnoozeDuration != null || config.useSameSnooze) {
+            requestSnooze(owner, overrideSnoozeDuration ?: config.snoozeTime.coerceAtLeast(1))
+            return
+        }
+        if (snoozePickerOwner != null) return
+        snoozePickerOwner = owner
+        fun choose(minutes: Int, remember: Boolean) {
+            if (snoozePickerOwner !== owner || alarm !== owner || isFinishing || isDestroyed) return
+            snoozePickerOwner = null
+            if (remember) config.snoozeTime = minutes
+            requestSnooze(owner, minutes)
+        }
+        showPickSecondsDialog(
+            curSeconds = config.snoozeTime.coerceAtLeast(1) * MINUTE_SECONDS,
+            isSnoozePicker = true,
+            cancelCallback = { choose(config.snoozeTime.coerceAtLeast(1), false) },
+            callback = { choose(snoozeMinutesFromPicker(it), true) }
+        )
+    }
+
+    private fun requestSnooze(owner: Alarm, minutes: Int) {
+        alarmController.snoozeAlarm(owner.id, minutes) { succeeded ->
+            if (alarm !== owner || isFinishing || isDestroyed) return@snoozeAlarm
+            if (succeeded) finishActivity() else didVibrate = false
         }
     }
 
-    private fun dismissAlarmAndFinish(snoozeMinutes: Int = -1) {
-        if (alarm != null) {
-            if (snoozeMinutes != -1) {
-                alarmController.snoozeAlarm(alarm!!.id, snoozeMinutes)
-            } else {
-                alarmController.stopAlarm(alarm!!.id)
-            }
-        }
-
+    private fun dismissAlarmAndFinish() {
+        alarm?.let { alarmController.stopAlarm(it.id) }
         finishActivity()
     }
 

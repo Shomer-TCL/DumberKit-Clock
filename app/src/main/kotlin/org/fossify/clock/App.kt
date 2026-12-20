@@ -25,6 +25,7 @@ import android.os.Bundle
 import android.os.CountDownTimer
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleObserver
 import androidx.lifecycle.OnLifecycleEvent
@@ -32,11 +33,14 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.getOpenTimerTabIntent
 import org.fossify.clock.extensions.getTimerNotification
-import org.fossify.clock.extensions.hideNotification
+import org.fossify.clock.extensions.hideTimerNotification
+import org.fossify.clock.extensions.postFinishedTimerNotification
 import org.fossify.clock.extensions.timerHelper
 import org.fossify.clock.helpers.Stopwatch
+import org.fossify.clock.helpers.TimerRunOwnership
 import org.fossify.clock.helpers.ignoreTouches
 import org.fossify.clock.helpers.Stopwatch.State
+import org.fossify.clock.models.Timer
 import org.fossify.clock.models.TimerEvent
 import org.fossify.clock.models.TimerState
 import org.fossify.clock.services.StopwatchStopService
@@ -51,7 +55,6 @@ import org.fossify.commons.helpers.IS_SYSTEM_THEME_ENABLED
 import org.fossify.commons.helpers.TEXT_COLOR
 import org.fossify.commons.helpers.PREFS_KEY
 import org.fossify.commons.helpers.SIDELOADING_FALSE
-import org.fossify.commons.extensions.notificationManager
 import org.fossify.commons.extensions.showErrorToast
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
@@ -66,7 +69,10 @@ private const val MODERN_DEFAULT_CHECKED_KEY = "shomer_modern_default_checked"
 
 class App : FossifyApp(), LifecycleObserver {
 
-    private var countDownTimers = mutableMapOf<Int, CountDownTimer>()
+    private val countDownTimers = mutableMapOf<Int, CountDownTimer>()
+    private val timerRuns = TimerRunOwnership()
+    private val timerMain = Handler(Looper.getMainLooper())
+    private var timerCommandVersion = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -264,9 +270,11 @@ class App : FossifyApp(), LifecycleObserver {
 
     @OnLifecycleEvent(Lifecycle.Event.ON_STOP)
     private fun onAppBackgrounded() {
-        timerHelper.getTimers { timers ->
-            if (timers.any { it.state is TimerState.Running }) {
-                startTimerService(this)
+        timerHelper.readTimers { result ->
+            if (result.getOrNull()?.any { it.state is TimerState.Running } == true) {
+                startTimerService(this) {
+                    !ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                }
             }
         }
         if (Stopwatch.state == State.RUNNING) {
@@ -277,82 +285,140 @@ class App : FossifyApp(), LifecycleObserver {
     @OnLifecycleEvent(Lifecycle.Event.ON_START)
     private fun onAppForegrounded() {
         EventBus.getDefault().post(TimerStopService)
-        timerHelper.getTimers { timers ->
-            val runningTimers = timers.filter { it.state is TimerState.Running }
-            runningTimers.forEach { timer ->
-                if (countDownTimers[timer.id] == null) {
-                    EventBus.getDefault().post(
-                        TimerEvent.Start(
-                            timerId = timer.id!!,
-                            duration = (timer.state as TimerState.Running).tick
-                        )
-                    )
-                }
+        val requestedAt = timerCommandVersion
+        timerHelper.readTimers { result ->
+            val timers = result.getOrNull() ?: return@readTimers
+            timerMain.post {
+                // If an action arrived while reading, get a fresh snapshot after its ordered write.
+                restoreTimers(timers, requestedAt)
             }
         }
-        if (Stopwatch.state == State.RUNNING) {
-            EventBus.getDefault().post(StopwatchStopService)
+        EventBus.getDefault().post(StopwatchStopService)
+    }
+
+    private fun restoreTimers(timers: List<Timer>, requestedAt: Long) {
+        if (!ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        if (requestedAt != timerCommandVersion) {
+            val retryAt = timerCommandVersion
+            timerHelper.readTimers { result ->
+                val fresh = result.getOrNull() ?: return@readTimers
+                timerMain.post { restoreTimers(fresh, retryAt) }
+            }
+            return
         }
+        for (timer in timers) {
+            val id = timer.id ?: continue
+            val state = timer.state as? TimerState.Running ?: continue
+            if (timerRuns.current(id) == null) onMessageEvent(TimerEvent.Start(id, state.tick))
+        }
+    }
+
+    private fun clearTimerRun(timerId: Int) {
+        timerCommandVersion++
+        timerRuns.clear(timerId)
+        countDownTimers.remove(timerId)?.cancel()
+        hideTimerNotification(timerId)
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN)
     fun onMessageEvent(event: TimerEvent.Reset) {
+        if (event.timerId <= 0) return
+        clearTimerRun(event.timerId)
         updateTimerState(event.timerId, TimerState.Idle)
-        countDownTimers[event.timerId]?.cancel()
+    }
+
+    private fun ifStillFinished(id: Int, action: () -> Unit) {
+        if (id <= 0 || timerRuns.current(id)?.finished == false) return
+        val checkpoint = timerRuns.checkpoint(id)
+        timerHelper.readTimer(id) { result ->
+            timerMain.post {
+                if (!timerRuns.isCurrent(id, checkpoint)) return@post
+                if (result.isFailure) {
+                    result.exceptionOrNull()?.let { showErrorToast(it.message ?: it.javaClass.simpleName) }
+                    return@post
+                }
+                if (result.getOrNull()?.state is TimerState.Finished && timerRuns.current(id)?.finished != false) action()
+            }
+        }
+    }
+
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    fun onMessageEvent(event: TimerEvent.DismissFinished) {
+        ifStillFinished(event.timerId) { onMessageEvent(TimerEvent.Reset(event.timerId)) }
+    }
+
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    fun onMessageEvent(event: TimerEvent.RestartFinished) {
+        ifStillFinished(event.timerId) { onMessageEvent(TimerEvent.Start(event.timerId, event.duration)) }
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN)
     fun onMessageEvent(event: TimerEvent.Delete) {
-        countDownTimers[event.timerId]?.cancel()
-        timerHelper.deleteTimer(event.timerId) {
-            EventBus.getDefault().post(TimerEvent.Refresh)
+        if (event.timerId <= 0) return
+        timerHelper.deleteTimer(event.timerId) { result ->
+            timerMain.post {
+                result.fold(
+                    onSuccess = {
+                        clearTimerRun(event.timerId)
+                        EventBus.getDefault().post(TimerEvent.Refresh)
+                    },
+                    onFailure = { showErrorToast(it.message ?: it.javaClass.simpleName) },
+                )
+            }
         }
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN)
     fun onMessageEvent(event: TimerEvent.Start) {
-        val countDownTimer = object : CountDownTimer(event.duration, 1000) {
+        val id = event.timerId
+        if (id <= 0 || event.duration <= 0L) return
+        clearTimerRun(id)
+        val run = timerRuns.begin(id, event.duration, SystemClock.elapsedRealtime())
+        updateTimerState(id, TimerState.Running(run.duration, run.duration)) { timer ->
+            if (timer == null && timerRuns.owns(id, run)) clearTimerRun(id)
+        }
+        val countdown = object : CountDownTimer(run.duration, 1000) {
             override fun onTick(tick: Long) {
-                updateTimerState(event.timerId, TimerState.Running(event.duration, tick))
+                if (timerRuns.owns(id, run)) updateTimerState(id, TimerState.Running(run.duration, tick))
             }
 
             override fun onFinish() {
-                EventBus.getDefault().post(TimerEvent.Finish(event.timerId, event.duration))
-                EventBus.getDefault().post(TimerStopService)
+                if (!timerRuns.owns(id, run)) return
+                run.elapsed()
+                countDownTimers.remove(id)
+                updateTimerState(id, TimerState.Finished) { timer ->
+                    if (!timerRuns.owns(id, run)) return@updateTimerState
+                    if (timer == null) {
+                        timerRuns.clear(id)
+                        return@updateTimerState
+                    }
+                    try {
+                        postFinishedTimerNotification(id, getTimerNotification(timer, getOpenTimerTabIntent(id)))
+                    } catch (e: Exception) {
+                        showErrorToast(e)
+                    }
+                    showTimerFinishedScreen(id)
+                    timerMain.postDelayed({
+                        if (timerRuns.owns(id, run)) {
+                            hideTimerNotification(id)
+                            timerRuns.forgetRun(id, run)
+                        }
+                    }, config.timerMaxReminderSecs * 1000L)
+                }
             }
-        }.start()
-        countDownTimers[event.timerId] = countDownTimer
-    }
-
-    @Subscribe(threadMode = ThreadMode.MAIN)
-    fun onMessageEvent(event: TimerEvent.Finish) {
-        timerHelper.getTimer(event.timerId) { timer ->
-            val pendingIntent = getOpenTimerTabIntent(event.timerId)
-            val notification = getTimerNotification(timer, pendingIntent)
-
-            try {
-                notificationManager.notify(event.timerId, notification)
-            } catch (e: Exception) {
-                showErrorToast(e)
-            }
-
-            updateTimerState(event.timerId, TimerState.Finished)
-            Handler(Looper.getMainLooper()).post { showTimerFinishedScreen(event.timerId) }
-            Handler(Looper.getMainLooper()).postDelayed({
-                hideNotification(event.timerId)
-            }, config.timerMaxReminderSecs * 1000L)
         }
+        countDownTimers[id] = countdown
+        countdown.start()
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN)
     fun onMessageEvent(event: TimerEvent.Pause) {
-        timerHelper.getTimer(event.timerId) { timer ->
-            updateTimerState(
-                event.timerId,
-                TimerState.Paused(event.duration, (timer.state as TimerState.Running).tick)
-            )
-            countDownTimers[event.timerId]?.cancel()
-        }
+        val id = event.timerId
+        val run = timerRuns.current(id)?.takeUnless { it.finished } ?: return
+        val remaining = run.remaining(SystemClock.elapsedRealtime())
+        if (remaining == 0L) return // The active countdown still owns expiration.
+        clearTimerRun(id)
+        updateTimerState(id, TimerState.Paused(run.duration, remaining))
     }
 
     /**
@@ -375,17 +441,16 @@ class App : FossifyApp(), LifecycleObserver {
         }
     }
 
-    private fun updateTimerState(timerId: Int, state: TimerState) {
-        timerHelper.getTimer(timerId) { timer ->
-            val newTimer = timer.copy(state = state)
-            if (newTimer.oneShot && state is TimerState.Idle) {
-                timerHelper.deleteTimer(newTimer.id!!) {
-                    EventBus.getDefault().post(TimerEvent.Refresh)
-                }
-            } else {
-                timerHelper.insertOrUpdateTimer(newTimer) {
-                    EventBus.getDefault().post(TimerEvent.Refresh)
-                }
+    private fun updateTimerState(
+        timerId: Int,
+        state: TimerState,
+        afterWrite: (Timer?) -> Unit = {},
+    ) {
+        timerHelper.changeState(timerId, state) { result ->
+            timerMain.post {
+                if (result.isSuccess) EventBus.getDefault().post(TimerEvent.Refresh)
+                else result.exceptionOrNull()?.let { showErrorToast(it.message ?: it.javaClass.simpleName) }
+                afterWrite(result.getOrNull())
             }
         }
     }

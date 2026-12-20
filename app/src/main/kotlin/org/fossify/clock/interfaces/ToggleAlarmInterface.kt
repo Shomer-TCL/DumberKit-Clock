@@ -1,5 +1,7 @@
 package org.fossify.clock.interfaces
 
+import org.fossify.clock.models.Alarm
+
 interface ToggleAlarmInterface {
-    fun alarmToggled(id: Int, isEnabled: Boolean)
+    fun alarmToggled(expected: Alarm, isEnabled: Boolean)
 }

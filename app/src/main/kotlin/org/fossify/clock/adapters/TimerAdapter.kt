@@ -2,6 +2,7 @@ package org.fossify.clock.adapters
 
 import android.annotation.SuppressLint
 import android.view.KeyEvent
+import org.fossify.clock.dpad.OkPressKey
 import android.view.Menu
 import android.view.MotionEvent
 import android.view.View
@@ -57,6 +58,9 @@ class TimerAdapter(
 ), ItemTouchHelperContract {
 
     private var startReorderDragListener: StartReorderDragListener
+    private val timerArrowPress = TimerArrowPress()
+
+    fun cancelKeyPress() = timerArrowPress.cancel()
 
     companion object {
         private val diffUtil = object : DiffUtil.ItemCallback<Timer>() {
@@ -73,6 +77,7 @@ class TimerAdapter(
     init {
         setupDragListener(true)
         setHasStableIds(true)
+        stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
 
         val touchHelper = ItemTouchHelper(ItemMoveCallback(this))
         touchHelper.attachToRecyclerView(recyclerView)
@@ -85,19 +90,6 @@ class TimerAdapter(
 
     override fun getItemId(position: Int): Long {
         return getItem(position).id!!.toLong()
-    }
-
-    override fun submitList(list: MutableList<Timer>?, commitCallback: Runnable?) {
-        val layoutManager = recyclerView.layoutManager!!
-        val recyclerViewState = layoutManager.onSaveInstanceState()
-        super.submitList(list) {
-            layoutManager.onRestoreInstanceState(recyclerViewState)
-            commitCallback?.run()
-        }
-    }
-
-    override fun submitList(list: MutableList<Timer>?) {
-        submitList(list, null)
     }
 
     override fun getActionMenuId() = R.menu.cab_alarms
@@ -150,6 +142,7 @@ class TimerAdapter(
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+        holder.itemView.setTag(R.id.dpad_press_binding, Any())
         holder.bindView(
             item = getItem(position),
             allowSingleClick = true,
@@ -204,7 +197,7 @@ class TimerAdapter(
         val timersToRemove = positions.map { position ->
             getItem(position)
         }
-        removeSelectedItems(positions)
+        finishActMode()
         timersToRemove.forEach(::deleteTimer)
     }
 
@@ -223,8 +216,14 @@ class TimerAdapter(
                 }
                 // on key up: starting may ask for the notification permission, a dialog opened during a key press
                 // gets no keys
-                if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
-                    setTimerRunning(timer, start)
+                val key = OkPressKey(keyCode, event.deviceId, event.downTime)
+                val selected = currentTimer(holder).takeIf { timerFrame.isFocused && timerFrame.hasWindowFocus() }
+                when {
+                    event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 ->
+                        timerArrowPress.down(key, selected?.id, event.isCanceled)
+                    event.action == KeyEvent.ACTION_UP &&
+                        timerArrowPress.release(key, selected?.id, event.isCanceled) ->
+                        selected?.let { setTimerRunning(it, start) }
                 }
                 true
             }
@@ -298,8 +297,8 @@ class TimerAdapter(
     }
 
     private fun deleteTimer(timer: Timer) {
-        EventBus.getDefault().post(TimerEvent.Delete(timer.id!!))
-        simpleActivity.hideTimerNotification(timer.id!!)
+        val id = timer.id ?: return
+        EventBus.getDefault().post(TimerEvent.Delete(id))
     }
 
     override fun onRowMoved(fromPosition: Int, toPosition: Int) {

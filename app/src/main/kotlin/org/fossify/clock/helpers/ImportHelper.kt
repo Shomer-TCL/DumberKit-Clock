@@ -5,74 +5,47 @@ import android.net.Uri
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
+import org.fossify.clock.interfaces.TimerDao
 import org.fossify.clock.models.Alarm
 import org.fossify.clock.models.AlarmTimerBackup
 import org.fossify.clock.models.Timer
-import org.fossify.commons.extensions.showErrorToast
+import org.fossify.clock.models.TimerState
+import org.fossify.commons.helpers.EVERY_DAY_BIT
 
-class ImportHelper(
+internal class ImportHelper(
     private val context: Context,
     private val dbHelper: DBHelper,
-    private val timerHelper: TimerHelper,
+    private val timerDao: TimerDao,
+    private val scheduleImportedAlarm: (Alarm) -> Unit,
 ) {
 
-    enum class ImportResult {
-        IMPORT_INCOMPLETE,
-        IMPORT_FAIL,
-        IMPORT_OK
-    }
-
+    /** Called from the document picker's background worker. Only inserts new rows. */
     @OptIn(ExperimentalSerializationApi::class)
-    fun importData(uri: Uri): ImportResult {
+    fun importData(uri: Uri): BackupImportOutcome {
         return try {
-            context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                val backup = Json.decodeFromStream<AlarmTimerBackup>(inputStream)
-                val importedAlarms = insertAlarms(backup.alarms)
-                val importedTimers = insertTimers(backup.timers)
-                when {
-                    importedAlarms > 0 || importedTimers > 0 -> ImportResult.IMPORT_OK
-                    importedAlarms == 0 && importedTimers == 0 -> ImportResult.IMPORT_INCOMPLETE
-                    else -> ImportResult.IMPORT_FAIL
-                }
-            } ?: ImportResult.IMPORT_FAIL
-        } catch (e: Exception) {
-            context.showErrorToast(e)
-            ImportResult.IMPORT_FAIL
-        }
-    }
+            val backup = context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                Json.decodeFromStream<AlarmTimerBackup>(inputStream)
+            } ?: return BackupImportOutcome.FAILED
 
-    private fun insertAlarms(alarms: List<Alarm>): Int {
-        val existingAlarms = dbHelper.getAlarms()
-        var insertedCount = 0
-        alarms.forEach { alarm ->
-            if (!isAlarmAlreadyInserted(alarm, existingAlarms)) {
-                if (dbHelper.insertAlarm(alarm) != -1) {
-                    insertedCount++
+            // Snapshot both stores before attempting writes. No imported timer ID is reused.
+            val existingAlarms = dbHelper.getAlarms()
+            val existingTimers = timerDao.getTimers()
+            val alarms = importBackupEntries(backup.alarms, existingAlarms, ::isAlarmAlreadyInserted) { alarm ->
+                if (!isRestorableAlarmTime(alarm.timeInMinutes, alarm.days)) return@importBackupEntries false
+                val id = dbHelper.insertAlarm(alarm)
+                if (id > 0 && alarm.isEnabled) {
+                    // Use the real target row ID. Current scheduling permission/eligibility still applies.
+                    runCatching { scheduleImportedAlarm(alarm.copy(id = id)) }
                 }
+                id > 0
             }
-        }
-        return insertedCount
-    }
-
-    private fun insertTimers(timers: List<Timer>): Int {
-        var insertedCount = 0
-        timers.forEach { timer ->
-            timerHelper.getTimers { existingTimers ->
-                timer.id = if (existingTimers.isNotEmpty()) {
-                    existingTimers.last().id?.plus(1)
-                } else {
-                    1
-                }
-                if (!isTimerAlreadyInserted(timer, existingTimers)) {
-                    timerHelper.insertOrUpdateTimer(timer) { id ->
-                        if (id != -1L) {
-                            insertedCount++
-                        }
-                    }
-                }
+            val timers = importBackupEntries(backup.timers, existingTimers, ::isRestoredTimerAlreadyPresent) { timer ->
+                timer.seconds > 0 && timerDao.insertImportedTimer(restoredTimerConfiguration(timer)) > 0L
             }
+            (alarms + timers).outcome()
+        } catch (_: Exception) {
+            BackupImportOutcome.FAILED
         }
-        return insertedCount
     }
 
     private fun isAlarmAlreadyInserted(alarm: Alarm, existingAlarms: List<Alarm>): Boolean {
@@ -91,19 +64,19 @@ class ImportHelper(
         return false
     }
 
-    private fun isTimerAlreadyInserted(timer: Timer, existingTimers: List<Timer>): Boolean {
-        for (existingTimer in existingTimers) {
-            if (timer.seconds == existingTimer.seconds &&
-                timer.vibrate == existingTimer.vibrate &&
-                timer.soundUri == existingTimer.soundUri &&
-                timer.soundTitle == existingTimer.soundTitle &&
-                timer.label == existingTimer.label &&
-                timer.createdAt == existingTimer.createdAt
-            ) {
-                return true
-            }
-        }
-        return false
-    }
 }
 
+/** Reject corrupt inputs before insert or scheduling; no existing row is rewritten. */
+internal fun isRestorableAlarmTime(minutes: Int, days: Int): Boolean =
+    minutes in 0 until (24 * 60) && (days == TODAY_BIT || days == TOMORROW_BIT || (days > 0 && days and EVERY_DAY_BIT == days))
+
+internal fun isRestoredTimerAlreadyPresent(timer: Timer, existing: List<Timer>): Boolean =
+    existing.any {
+        timer.seconds == it.seconds && timer.vibrate == it.vibrate &&
+            timer.soundUri == it.soundUri && timer.soundTitle == it.soundTitle &&
+            timer.label == it.label && timer.createdAt == it.createdAt && timer.oneShot == it.oneShot
+    }
+
+/** Backups can preserve a preset, but not an in-progress countdown tied to another app run. */
+internal fun restoredTimerConfiguration(timer: Timer): Timer =
+    timer.copy(id = null, state = TimerState.Idle, channelId = null)

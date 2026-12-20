@@ -121,6 +121,8 @@ Every option is a row you can reach with the arrows; the dialogs start on the op
 - **Allow touch input** – off by default. Turn it on if you'd like to use the touchscreen in the app too.
 - **24-hour format**, **first day of the week**, keeping the screen on while the app is open.
 - **Alarms** – how long they ring, the volume rising gradually, one snooze time for all of them.
+- **Alarm readiness** – shows whether Android allows exact alarms, alarm notifications and full-screen alerts. When a
+  setting needs attention, select the row and press OK to open Android settings. It does not request permissions on its own.
 - **Alarm over other apps** – shows whether the app may open the ringing alarm over other apps (see below).
 - **Export / import** your alarms and timers to a file.
 - **About** – the version and the full list of keys for every screen.
@@ -149,8 +151,9 @@ Requires Android 8.0 or newer.
 ./gradlew assembleFossRelease
 ```
 
-The release build is signed with the key from `keystore.properties` (see `keystore.properties_sample`), the APK ends up
-in `app/build/outputs/apk/foss/release/`.
+The APK ends up in `app/build/outputs/apk/foss/release/`. If release signing is not configured, the APK is unsigned.
+
+See [alarm device checks](docs/alarm-device-checks.md) for the deferred keypad and permission checks to run before release.
 
 ## License
 

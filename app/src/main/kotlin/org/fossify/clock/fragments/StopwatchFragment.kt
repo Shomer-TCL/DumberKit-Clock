@@ -15,9 +15,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fossify.clock.R
+import org.fossify.clock.activities.MainActivity
 import org.fossify.clock.activities.SimpleActivity
 import org.fossify.clock.adapters.StopwatchAdapter
 import org.fossify.clock.databinding.FragmentStopwatchBinding
+import org.fossify.clock.dpad.OkPressKey
+import org.fossify.clock.dpad.StopwatchCenterPress
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.formatStopwatchTime
 import org.fossify.clock.helpers.SORT_BY_LAP
@@ -46,6 +49,12 @@ class StopwatchFragment : Fragment(), DpadScreen {
     private var stopwatchAdapter: StopwatchAdapter? = null
     private lateinit var binding: FragmentStopwatchBinding
 
+    private val centerPress = StopwatchCenterPress()
+    private val startRequests = AlarmSummaryRequests()
+    private val lapRequests = AlarmSummaryRequests()
+    private var lapSorting = 0
+    private var pendingStart: Long? = null
+
     private var latestLapTime: Long = 0L
     private var latestTotalTime: Long = 0L
 
@@ -55,7 +64,7 @@ class StopwatchFragment : Fragment(), DpadScreen {
         savedInstanceState: Bundle?,
     ): View {
         val sorting = requireContext().config.stopwatchLapsSort
-        Lap.sorting = sorting
+        lapSorting = sorting
         binding = FragmentStopwatchBinding.inflate(inflater, container, false).apply {
             stopwatchTime.setOnClickListener {
                 togglePlayPause()
@@ -109,7 +118,7 @@ class StopwatchFragment : Fragment(), DpadScreen {
         Stopwatch.addUpdateListener(updateListener)
         updateLaps()
         if (Stopwatch.laps.isNotEmpty()) {
-            updateSorting(Lap.sorting)
+            updateSorting(lapSorting)
             setShowLaps(true)
         } else {
             setShowLaps(false)
@@ -122,8 +131,17 @@ class StopwatchFragment : Fragment(), DpadScreen {
     }
 
     override fun onPause() {
+        cancelDpadPress()
         super.onPause()
         Stopwatch.removeUpdateListener(updateListener)
+    }
+
+    override fun onDestroyView() {
+        startRequests.begin()
+        pendingStart = null
+        lapRequests.begin()
+        stopwatchAdapter = null
+        super.onDestroyView()
     }
 
     private fun setupViews() {
@@ -172,14 +190,17 @@ class StopwatchFragment : Fragment(), DpadScreen {
         )
     }
 
-    /** OK starts / pauses, left resets (stopped), right adds a lap (running), like the buttons below the time. */
+    override fun cancelDpadPress() = centerPress.cancel()
+
+    /** Commit mutating shortcuts only on their matching release, never a canceled or held repeat. */
     override fun onDpadKey(event: KeyEvent): Boolean {
+        val state = Stopwatch.state
         val action: (() -> Unit)? = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> ::togglePlayPause
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (Stopwatch.state == Stopwatch.State.PAUSED) ::resetStopwatch else null
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (Stopwatch.state == Stopwatch.State.RUNNING) ::addLap else null
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (state == Stopwatch.State.PAUSED) ::resetStopwatch else null
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (state == Stopwatch.State.RUNNING) ::addLap else null
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
-                if (event.action == KeyEvent.ACTION_DOWN) {
+                if (event.action == KeyEvent.ACTION_DOWN && !event.isCanceled) {
                     val step = resources.getDimensionPixelSize(R.dimen.dpad_laps_scroll_step)
                     binding.stopwatchList.smoothScrollBy(0, if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) -step else step)
                 }
@@ -187,9 +208,13 @@ class StopwatchFragment : Fragment(), DpadScreen {
             }
             else -> return false
         }
-
-        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            action?.invoke()
+        val root = view?.takeIf { it.isShown && it.hasWindowFocus() }
+        val key = OkPressKey(event.keyCode, event.deviceId, event.downTime)
+        when {
+            event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 ->
+                centerPress.down(key, root.takeIf { action != null }, state, event.isCanceled)
+            event.action == KeyEvent.ACTION_UP &&
+                centerPress.release(key, root, state, event.isCanceled) -> action?.invoke()
         }
         return true
     }
@@ -220,19 +245,37 @@ class StopwatchFragment : Fragment(), DpadScreen {
     }
 
     private fun togglePlayPause() {
-        (activity as SimpleActivity).handleNotificationPermission { granted ->
-            if (granted) {
-                Stopwatch.toggle()
-            } else {
-                PermissionRequiredDialog(
-                    activity as SimpleActivity,
-                    org.fossify.commons.R.string.allow_notifications_reminders,
-                    { (activity as SimpleActivity).openNotificationSettings() })
-            }
+        val owner = activity as? MainActivity ?: return
+        val screen = view ?: return
+        if (!owner.showingStopwatch()) return
+        val startedFrom = Stopwatch.state
+        if (startedFrom == Stopwatch.State.RUNNING) {
+            // Pausing is always available, including after notification access is revoked.
+            startRequests.begin()
+            pendingStart = null
+            Stopwatch.toggle()
+            return
+        }
+        if (pendingStart != null) return
+        val request = startRequests.begin()
+        pendingStart = request
+        owner.handleNotificationPermission { granted ->
+            if (pendingStart == request) pendingStart = null
+            if (!startRequests.isCurrent(request) || activity !== owner || view !== screen ||
+                !owner.showingStopwatch() || Stopwatch.state != startedFrom
+            ) return@handleNotificationPermission
+            if (granted) Stopwatch.toggle()
+            else PermissionRequiredDialog(
+                owner,
+                org.fossify.commons.R.string.allow_notifications_reminders,
+                { owner.openNotificationSettings() },
+            )
         }
     }
 
     private fun resetStopwatch() {
+        startRequests.begin()
+        pendingStart = null
         Stopwatch.reset()
         latestLapTime = 0L
         latestTotalTime = 0L
@@ -249,8 +292,8 @@ class StopwatchFragment : Fragment(), DpadScreen {
     }
 
     private fun changeSorting(clickedValue: Int) {
-        val sorting = if (Lap.sorting and clickedValue != 0) {
-            Lap.sorting.flipBit(SORT_DESCENDING)
+        val sorting = if (lapSorting and clickedValue != 0) {
+            lapSorting.flipBit(SORT_DESCENDING)
         } else {
             clickedValue or SORT_DESCENDING
         }
@@ -260,7 +303,7 @@ class StopwatchFragment : Fragment(), DpadScreen {
 
     private fun updateSorting(sorting: Int) {
         updateSortingIndicators(sorting)
-        Lap.sorting = sorting
+        lapSorting = sorting
         requireContext().config.stopwatchLapsSort = sorting
         updateLaps()
     }
@@ -297,21 +340,23 @@ class StopwatchFragment : Fragment(), DpadScreen {
         }
     }
 
-    private fun updateLaps() = viewLifecycleOwner.lifecycleScope.launch {
-        stopwatchAdapter?.submitList(
-            withContext(Dispatchers.Default) {
-                val laps = ArrayList(Stopwatch.laps)
-                if (laps.isNotEmpty() && Stopwatch.state != Stopwatch.State.STOPPED) {
-                    laps += Lap(
-                        id = STOPWATCH_LIVE_LAP_ID,
-                        lapTime = latestLapTime,
-                        totalTime = latestTotalTime
-                    )
-                }
-                laps.sort()
-                laps
-            }
+    private fun updateLaps() {
+        val adapter = stopwatchAdapter ?: return
+        val screen = view ?: return
+        val saved = Stopwatch.laps.toList()
+        val live = if (Stopwatch.state == Stopwatch.State.STOPPED) null else Lap(
+            id = STOPWATCH_LIVE_LAP_ID,
+            lapTime = latestLapTime,
+            totalTime = latestTotalTime,
         )
+        val sorting = lapSorting
+        val ticket = lapRequests.begin()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val rows = withContext(Dispatchers.Default) { stopwatchLapRows(saved, live, sorting) }
+            if (view === screen && stopwatchAdapter === adapter && lapRequests.isCurrent(ticket)) {
+                adapter.submitList(rows.toMutableList())
+            }
+        }
     }
 
     private fun scrollToTop() {

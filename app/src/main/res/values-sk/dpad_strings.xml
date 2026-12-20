@@ -21,6 +21,12 @@
     <string name="dpad_overlay_explanation">DumberOS nezobrazuje vyskakovacie oznámenia, takže pri odomknutom telefóne by budík len zvonil a nedal by sa odložiť ani vypnúť klávesmi. Na ďalšej obrazovke povoľ \"Zobrazenie cez iné aplikácie\" a budík sa otvorí na celú obrazovku.</string>
     <string name="dpad_not_now">Teraz nie</string>
     <string name="dpad_alarm_over_apps">Budík cez iné aplikácie</string>
+    <string name="dpad_alarm_readiness">Pripravenosť budíka</string>
+    <string name="dpad_alarm_exact_status">Presné budíky: %1$s</string>
+    <string name="dpad_alarm_notification_status">Upozornenia: %1$s</string>
+    <string name="dpad_alarm_full_screen_status">Upozornenia na celej obrazovke: %1$s</string>
+    <string name="dpad_alarm_no_separate_permission">Bez samostatného povolenia</string>
+    <string name="dpad_alarm_readiness_open_settings">OK: otvoriť nastavenia Androidu</string>
     <string name="dpad_allowed">Povolené</string>
     <string name="dpad_not_allowed">Nepovolené, pri odomknutom telefóne budík len zvoní</string>
     <string name="dpad_timer_restart">Znova</string>

@@ -15,35 +15,44 @@ import org.fossify.commons.dialogs.SelectAlarmSoundDialog
 import org.fossify.commons.extensions.*
 import org.fossify.commons.models.AlarmSound
 
-class EditTimerDialog(val activity: SimpleActivity, val timer: Timer, val callback: (id: Long) -> Unit) {
+class EditTimerDialog(
+    private val activity: SimpleActivity,
+    timer: Timer,
+    keepPrefill: Boolean = false,
+    private val onCancel: () -> Unit = {},
+    private val callback: (id: Long) -> Unit,
+) {
     private val binding = DialogEditTimerBinding.inflate(activity.layoutInflater)
     private val textColor = activity.getProperTextColor()
+    private val editDraft = TimerEditDraft(timer)
+    private val saveGate = TimerSaveGate()
+    private val draft = editDraft.value
 
     init {
-        restoreLastAlarm()
+        if (!keepPrefill) restoreLastAlarm()
         updateAlarmTime()
 
         binding.apply {
             editTimerInitialTime.colorCompoundDrawable(textColor)
-            editTimerInitialTime.text = timer.seconds.getFormattedDuration()
+            editTimerInitialTime.text = draft.seconds.getFormattedDuration()
             editTimerInitialTime.setTextColor(textColor)
             editTimerInitialTime.setOnClickListener {
-                changeDuration(timer)
+                changeDuration()
             }
 
             editTimerVibrateIcon.setColorFilter(textColor)
-            editTimerVibrate.isChecked = timer.vibrate
+            editTimerVibrate.isChecked = draft.vibrate
             editTimerVibrate.setTextColor(textColor)
             editTimerVibrateHolder.setOnClickListener {
                 editTimerVibrate.toggle()
-                timer.vibrate = editTimerVibrate.isChecked
-                timer.channelId = null
+                draft.vibrate = editTimerVibrate.isChecked
+                draft.channelId = null
             }
 
             editTimerSound.colorCompoundDrawable(textColor)
-            editTimerSound.text = timer.soundTitle
+            editTimerSound.text = draft.soundTitle
             editTimerSound.setOnClickListener {
-                SelectAlarmSoundDialog(activity, timer.soundUri, AudioManager.STREAM_ALARM, PICK_AUDIO_FILE_INTENT_ID,
+                SelectAlarmSoundDialog(activity, draft.soundUri, AudioManager.STREAM_ALARM, PICK_AUDIO_FILE_INTENT_ID,
                     RingtoneManager.TYPE_ALARM, true,
                     onAlarmPicked = { sound ->
                         if (sound != null) {
@@ -51,7 +60,7 @@ class EditTimerDialog(val activity: SimpleActivity, val timer: Timer, val callba
                         }
                     },
                     onAlarmSoundDeleted = { sound ->
-                        if (timer.soundUri == sound.uri) {
+                        if (draft.soundUri == sound.uri) {
                             val defaultAlarm = root.context.getDefaultAlarmSound(RingtoneManager.TYPE_ALARM)
                             updateAlarmSound(defaultAlarm)
                         }
@@ -61,19 +70,36 @@ class EditTimerDialog(val activity: SimpleActivity, val timer: Timer, val callba
             }
 
             editTimerLabelImage.applyColorFilter(textColor)
-            editTimer.setText(timer.label)
+            editTimer.setText(draft.label)
         }
 
         activity.getAlertDialogBuilder()
             .apply {
                 activity.setupDialogStuff(binding.root, this) { alertDialog ->
+                    var saved = false
+                    alertDialog.setOnDismissListener { if (!saved) onCancel() }
                     setupForKeys()
                     setupDpadSaveCancelRows(binding.editTimerRows.root, onCancel = alertDialog::dismiss) {
-                        timer.label = binding.editTimer.value
-                        activity.timerHelper.insertOrUpdateTimer(timer) {
-                            activity.config.timerLastConfig = timer
-                            callback(it)
-                            alertDialog.dismiss()
+                        if (!saveGate.tryStart()) return@setupDpadSaveCancelRows
+
+                        val savedTimer = editDraft.snapshot(binding.editTimer.value)
+                        activity.timerHelper.saveTimerFromEditor(savedTimer) { result ->
+                            activity.runOnUiThread {
+                                result.fold(
+                                    onSuccess = { id ->
+                                        saved = true
+                                        activity.config.timerLastConfig = savedTimer
+                                        callback(id)
+                                        if (alertDialog.isShowing) alertDialog.dismiss()
+                                    },
+                                    onFailure = {
+                                        saveGate.allowRetry()
+                                        if (alertDialog.isShowing) {
+                                            activity.toast(org.fossify.commons.R.string.unknown_error_occurred)
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -93,33 +119,32 @@ class EditTimerDialog(val activity: SimpleActivity, val timer: Timer, val callba
     }
 
     private fun restoreLastAlarm() {
-        if (timer.id == null) {
+        if (draft.id == null) {
             activity.config.timerLastConfig?.let { lastConfig ->
-                timer.label = lastConfig.label
-                timer.seconds = lastConfig.seconds
-                timer.soundTitle = lastConfig.soundTitle
-                timer.soundUri = lastConfig.soundUri
-                timer.vibrate = lastConfig.vibrate
+                draft.label = lastConfig.label
+                draft.seconds = lastConfig.seconds
+                draft.soundTitle = lastConfig.soundTitle
+                draft.soundUri = lastConfig.soundUri
+                draft.vibrate = lastConfig.vibrate
             }
         }
     }
 
     private fun updateAlarmTime() {
-        binding.editTimerInitialTime.text = activity.getFormattedTime(timer.seconds * 60, false, true)
+        binding.editTimerInitialTime.text = activity.getFormattedTime(draft.seconds * 60, false, true)
     }
 
-    private fun changeDuration(timer: Timer) {
-        MyTimePickerDialogDialog(activity, timer.seconds) { seconds ->
-            val timerSeconds = if (seconds <= 0) 10 else seconds
-            timer.seconds = timerSeconds
-            binding.editTimerInitialTime.text = timerSeconds.getFormattedDuration()
+    private fun changeDuration() {
+        MyTimePickerDialogDialog(activity, draft.seconds, requirePositiveDuration = true) { seconds ->
+            draft.seconds = seconds
+            binding.editTimerInitialTime.text = seconds.getFormattedDuration()
         }
     }
 
     fun updateAlarmSound(alarmSound: AlarmSound) {
-        timer.soundTitle = alarmSound.title
-        timer.soundUri = alarmSound.uri
-        timer.channelId = null
+        draft.soundTitle = alarmSound.title
+        draft.soundUri = alarmSound.uri
+        draft.channelId = null
         binding.editTimerSound.text = alarmSound.title
     }
 }

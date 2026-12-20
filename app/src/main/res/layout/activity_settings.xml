@@ -232,6 +232,28 @@
                 android:layout_height="wrap_content"
                 android:text="@string/alarm_tab" />
 
+            <RelativeLayout
+                android:id="@+id/settings_alarm_readiness_holder"
+                style="@style/SettingsHolderTextViewStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/settings_alarm_readiness_label"
+                    style="@style/SettingsTextLabelStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/dpad_alarm_readiness" />
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/settings_alarm_readiness"
+                    style="@style/SettingsTextValueStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@+id/settings_alarm_readiness_label" />
+
+            </RelativeLayout>
+
             <!-- "Display over other apps": lets a ringing alarm open its screen on an unlocked phone (AlarmService) -->
             <RelativeLayout
                 android:id="@+id/settings_alarm_over_apps_holder"

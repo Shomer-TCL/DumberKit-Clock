@@ -10,7 +10,7 @@ import android.os.Bundle
 import android.widget.SeekBar
 import org.fossify.clock.databinding.WidgetConfigAnalogueBinding
 import org.fossify.clock.extensions.config
-import org.fossify.clock.helpers.MyAnalogueTimeWidgetProvider
+import org.fossify.clock.extensions.updateWidgets
 import org.fossify.commons.dialogs.ColorPickerDialog
 import org.fossify.commons.dialogs.FeatureLockedDialog
 import org.fossify.commons.extensions.adjustAlpha
@@ -26,7 +26,7 @@ import org.fossify.commons.helpers.IS_CUSTOMIZING_COLORS
 
 class WidgetAnalogueConfigureActivity : SimpleActivity() {
     private var mBgAlpha = 0f
-    private var mWidgetId = 0
+    private var mWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
     private var mBgColor = 0
     private var mBgColorWithoutTransparency = 0
     private var mFeatureLockedDialog: FeatureLockedDialog? = null
@@ -36,20 +36,28 @@ class WidgetAnalogueConfigureActivity : SimpleActivity() {
         useDynamicTheme = false
         super.onCreate(savedInstanceState)
         setResult(RESULT_CANCELED)
+        val requestedWidgetId = intent.getIntExtra(
+            AppWidgetManager.EXTRA_APPWIDGET_ID,
+            AppWidgetManager.INVALID_APPWIDGET_ID,
+        )
+        val launch = WidgetConfigurationLaunch.from(
+            requestedWidgetId,
+            intent.getBooleanExtra(IS_CUSTOMIZING_COLORS, false),
+        )
+        if (launch == WidgetConfigurationLaunch.INVALID) {
+            finish()
+            return
+        }
+        if (launch == WidgetConfigurationLaunch.WIDGET) {
+            mWidgetId = requestedWidgetId
+        }
+
         setContentView(binding.root)
         // keypad phones: the color circles and the rest get a clear focus frame
         listOf(binding.configAnalogueBgColor).forEach { it.applyDpadRoundFocusHighlight() }
         listOf(binding.configAnalogueBgSeekbar, binding.configAnalogueSave).forEach { it.applyDpadFocusHighlight() }
         setupEdgeToEdge(padTopSystem = listOf(binding.configAnalogueHolder), padBottomSystem = listOf(binding.root))
         initVariables()
-
-        val isCustomizingColors = intent.extras?.getBoolean(IS_CUSTOMIZING_COLORS) == true
-        mWidgetId = intent.extras?.getInt(AppWidgetManager.EXTRA_APPWIDGET_ID)
-            ?: AppWidgetManager.INVALID_APPWIDGET_ID
-
-        if (mWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID && !isCustomizingColors) {
-            finish()
-        }
 
         binding.configAnalogueSave.setOnClickListener { saveConfig() }
         binding.configAnalogueSave.setTextColor(getProperPrimaryColor().getContrastColor())
@@ -58,7 +66,7 @@ class WidgetAnalogueConfigureActivity : SimpleActivity() {
         val primaryColor = getProperPrimaryColor()
         binding.configAnalogueBgSeekbar.setColors(getProperTextColor(), primaryColor, primaryColor)
 
-        if (!isCustomizingColors && !isOrWasThankYouInstalled()) {
+        if (launch == WidgetConfigurationLaunch.WIDGET && !isOrWasThankYouInstalled()) {
             mFeatureLockedDialog = FeatureLockedDialog(this) {
                 if (!isOrWasThankYouInstalled()) {
                     finish()
@@ -95,7 +103,7 @@ class WidgetAnalogueConfigureActivity : SimpleActivity() {
 
     private fun saveConfig() {
         storeWidgetColors()
-        requestWidgetUpdate()
+        updateWidgets()
 
         Intent().apply {
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, mWidgetId)
@@ -116,18 +124,6 @@ class WidgetAnalogueConfigureActivity : SimpleActivity() {
                 mBgColorWithoutTransparency = color
                 updateBackgroundColor()
             }
-        }
-    }
-
-    private fun requestWidgetUpdate() {
-        Intent(
-            AppWidgetManager.ACTION_APPWIDGET_UPDATE,
-            null,
-            this,
-            MyAnalogueTimeWidgetProvider::class.java
-        ).apply {
-            putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(mWidgetId))
-            sendBroadcast(this)
         }
     }
 

@@ -1,6 +1,5 @@
 package org.fossify.clock.activities
 
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.media.RingtoneManager
 import android.os.Bundle
@@ -11,21 +10,21 @@ import org.fossify.clock.dialogs.EditAlarmDialog
 import org.fossify.clock.dialogs.EditTimerDialog
 import org.fossify.clock.dialogs.SelectAlarmDialog
 import org.fossify.clock.extensions.alarmController
-import org.fossify.clock.extensions.alarmManager
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.createNewAlarm
 import org.fossify.clock.extensions.createNewTimer
 import org.fossify.clock.extensions.dbHelper
-import org.fossify.clock.extensions.getHideTimerPendingIntent
-import org.fossify.clock.extensions.getSkipUpcomingAlarmPendingIntent
 import org.fossify.clock.extensions.isBitSet
 import org.fossify.clock.extensions.secondsToMillis
 import org.fossify.clock.extensions.timerHelper
+import org.fossify.clock.extensions.upcomingAlarmLock
 import org.fossify.clock.helpers.DEFAULT_ALARM_MINUTES
+import org.fossify.clock.helpers.alarmRequestMinutes
+import org.fossify.clock.helpers.validAlarmClockInput
+import org.fossify.clock.helpers.matchesAlarmClockTime
 import org.fossify.clock.helpers.TODAY_BIT
 import org.fossify.clock.helpers.TOMORROW_BIT
-import org.fossify.clock.helpers.UPCOMING_ALARM_NOTIFICATION_ID
-import org.fossify.clock.helpers.getBitForCalendarDay
+import org.fossify.clock.helpers.getBitsForCalendarDays
 import org.fossify.clock.helpers.getCurrentDayMinutes
 import org.fossify.clock.helpers.getTodayBit
 import org.fossify.clock.helpers.getTomorrowBit
@@ -38,22 +37,14 @@ import org.fossify.commons.dialogs.PermissionRequiredDialog
 import org.fossify.commons.extensions.getDefaultAlarmSound
 import org.fossify.commons.extensions.getFilenameFromUri
 import org.fossify.commons.extensions.openNotificationSettings
+import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.SILENT
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.models.AlarmSound
 import org.greenrobot.eventbus.EventBus
-import java.util.concurrent.TimeUnit
 
 class IntentHandlerActivity : SimpleActivity() {
     companion object {
-        @SuppressLint("InlinedApi")
-        val HANDLED_ACTIONS = listOf(
-            AlarmClock.ACTION_SET_ALARM,
-            AlarmClock.ACTION_SET_TIMER,
-            AlarmClock.ACTION_DISMISS_ALARM,
-            AlarmClock.ACTION_DISMISS_TIMER
-        )
-
         private const val URI_SCHEME = "id"
     }
 
@@ -81,8 +72,15 @@ class IntentHandlerActivity : SimpleActivity() {
     }
 
     private fun Intent.setNewAlarm() {
-        val hour = getIntExtra(AlarmClock.EXTRA_HOUR, 0).coerceIn(0, 23)
-        val minute = getIntExtra(AlarmClock.EXTRA_MINUTES, 0).coerceIn(0, 59)
+        val requestedHourValue = if (hasExtra(AlarmClock.EXTRA_HOUR)) getIntExtra(AlarmClock.EXTRA_HOUR, -1) else null
+        val requestedMinuteValue = if (hasExtra(AlarmClock.EXTRA_MINUTES)) getIntExtra(AlarmClock.EXTRA_MINUTES, -1) else null
+        if (!validAlarmClockInput(requestedHourValue, requestedMinuteValue)) {
+            toast(R.string.dpad_alarm_save_failed)
+            finish()
+            return
+        }
+        val hour = requestedHourValue ?: 0
+        val minute = requestedMinuteValue ?: 0
         val days = getIntegerArrayListExtra(AlarmClock.EXTRA_DAYS)
             ?: getIntArrayExtra(AlarmClock.EXTRA_DAYS)?.toList()
         val message = getStringExtra(AlarmClock.EXTRA_MESSAGE)
@@ -91,10 +89,7 @@ class IntentHandlerActivity : SimpleActivity() {
         val skipUi = getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, false)
         val defaultAlarmSound = getDefaultAlarmSound(RingtoneManager.TYPE_ALARM)
 
-        var weekDays = 0
-        days?.forEach {
-            weekDays += getBitForCalendarDay(it)
-        }
+        val weekDays = getBitsForCalendarDays(days.orEmpty())
         val soundToUse = ringtone?.let {
             if (it == AlarmClock.VALUE_RINGTONE_SILENT) {
                 AlarmSound(0, getString(org.fossify.commons.R.string.no_sound), SILENT)
@@ -132,10 +127,29 @@ class IntentHandlerActivity : SimpleActivity() {
                         && it.timeInMinutes == timeInMinutes
             }
 
-            if (existingAlarm != null && !existingAlarm.isEnabled) {
-                existingAlarm.isEnabled = true
-                startAlarm(existingAlarm)
-                finish()
+            if (existingAlarm != null) {
+                if (existingAlarm.isEnabled) {
+                    startAlarm(existingAlarm)
+                    finish()
+                    return
+                }
+                ensureBackgroundThread {
+                    val saved = runCatching {
+                        synchronized(upcomingAlarmLock) {
+                            val current = dbHelper.getAlarmWithId(existingAlarm.id)
+                            if (current == existingAlarm && dbHelper.updateAlarmEnabledState(existingAlarm.id, true)) {
+                                existingAlarm.copy(isEnabled = true)
+                            } else {
+                                null
+                            }
+                        }
+                    }.getOrNull()
+                    runOnUiThread {
+                        if (saved == null) toast(R.string.dpad_alarm_save_failed) else startAlarm(saved)
+                        finish()
+                    }
+                }
+                return
             }
         }
 
@@ -149,12 +163,13 @@ class IntentHandlerActivity : SimpleActivity() {
             newAlarm.label = message
         }
 
-        if (!hasExtra(AlarmClock.EXTRA_HOUR) || !skipUi) {
+        val requestedHour = hasExtra(AlarmClock.EXTRA_HOUR)
+        newAlarm.timeInMinutes = alarmRequestMinutes(requestedHour, hour, minute, DEFAULT_ALARM_MINUTES)
+        if (!requestedHour || !skipUi) {
+            // This is a new row, with prefilled platform values instead of the last in-app draft.
             newAlarm.id = -1
-            newAlarm.timeInMinutes += minute
             openEditAlarm(newAlarm)
         } else {
-            newAlarm.timeInMinutes = hour * 60 + minute
             if (newAlarm.days <= 0) {
                 newAlarm.days = if (newAlarm.timeInMinutes > getCurrentDayMinutes()) {
                     TODAY_BIT
@@ -165,9 +180,9 @@ class IntentHandlerActivity : SimpleActivity() {
             }
 
             ensureBackgroundThread {
-                newAlarm.id = dbHelper.insertAlarm(newAlarm)
+                newAlarm.id = runCatching { dbHelper.insertAlarm(newAlarm) }.getOrDefault(-1)
                 runOnUiThread {
-                    startAlarm(newAlarm)
+                    if (newAlarm.id > 0) startAlarm(newAlarm) else toast(R.string.dpad_alarm_save_failed)
                     finish()
                 }
             }
@@ -175,47 +190,52 @@ class IntentHandlerActivity : SimpleActivity() {
     }
 
     private fun Intent.setNewTimer() {
-        val length = getIntExtra(AlarmClock.EXTRA_LENGTH, -1)
+        val length = getIntExtra(AlarmClock.EXTRA_LENGTH, 0).takeIf { it > 0 }
         val message = getStringExtra(AlarmClock.EXTRA_MESSAGE)
         val skipUi = getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, false)
 
-        fun createAndStartNewTimer() {
-            val newTimer = createNewTimer()
-            if (message != null) {
-                newTimer.label = message
+        fun createNew() {
+            if (isFinishing || isDestroyed) return
+            val timer = createNewTimer()
+            if (message != null) timer.label = message
+            if (length != null) timer.seconds = length
+            if (length == null || !skipUi) {
+                openEditTimer(timer)
+                return
             }
-
-            if (length < 0 || !skipUi) {
-                newTimer.id = -1
-                openEditTimer(newTimer)
-            } else {
-                newTimer.seconds = length
-                newTimer.oneShot = true
-
-                timerHelper.insertOrUpdateTimer(newTimer) {
-                    config.timerLastConfig = newTimer
-                    newTimer.id = it.toInt()
-                    startTimer(newTimer)
+            timer.oneShot = true
+            timerHelper.saveTimerFromEditor(timer) { result ->
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val id = result.getOrNull()?.takeIf { it in 1L..Int.MAX_VALUE.toLong() }
+                    if (id == null) {
+                        toast(org.fossify.commons.R.string.unknown_error_occurred)
+                        finish()
+                    } else {
+                        timer.id = id.toInt()
+                        config.timerLastConfig = timer
+                        startTimer(timer)
+                    }
                 }
             }
         }
 
-        if (hasExtra(AlarmClock.EXTRA_LENGTH)) {
-            timerHelper.findTimers(length, message ?: "") {
-                val existingTimer = it.firstOrNull { it.state is TimerState.Idle }
-
-                // We don't want to accidentally edit existing timer, so allow reuse only when skipping UI
-                if (existingTimer != null
-                    && skipUi
-                    && (existingTimer.state is TimerState.Idle || (existingTimer.state is TimerState.Finished && !existingTimer.oneShot))
-                ) {
-                    startTimer(existingTimer)
-                } else {
-                    createAndStartNewTimer()
+        if (length == null || !skipUi) {
+            createNew()
+        } else {
+            timerHelper.findTimerMatches(length, message.orEmpty()) { result ->
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val matched = result.getOrNull()
+                    if (matched == null) {
+                        toast(org.fossify.commons.R.string.unknown_error_occurred)
+                        finish()
+                        return@runOnUiThread
+                    }
+                    val idle = matched.firstOrNull { it.state is TimerState.Idle && !it.oneShot }
+                    if (idle == null) createNew() else startTimer(idle)
                 }
             }
-        } else {
-            createAndStartNewTimer()
         }
     }
 
@@ -228,10 +248,7 @@ class IntentHandlerActivity : SimpleActivity() {
                 if (id != null) {
                     val alarm = dbHelper.getAlarmWithId(id)
                     if (alarm != null) {
-                        getSkipUpcomingAlarmPendingIntent(
-                            alarmId = alarm.id,
-                            notificationId = UPCOMING_ALARM_NOTIFICATION_ID
-                        ).send()
+                        alarmController.skipNextOccurrence(alarm.id)
                         EventBus.getDefault().post(AlarmEvent.Refresh)
                         finish()
                     }
@@ -244,46 +261,18 @@ class IntentHandlerActivity : SimpleActivity() {
             if (searchMode != null) {
                 when (searchMode) {
                     AlarmClock.ALARM_SEARCH_MODE_TIME -> {
-                        if (hasExtra(AlarmClock.EXTRA_HOUR)) {
-                            val hour = getIntExtra(AlarmClock.EXTRA_HOUR, -1).coerceIn(0, 23)
-                            alarms = alarms.filter {
-                                it.timeInMinutes / 60 == hour || it.timeInMinutes / 60 == hour + 12
-                            }
-                        }
-                        if (hasExtra(AlarmClock.EXTRA_MINUTES)) {
-                            val minute = getIntExtra(AlarmClock.EXTRA_MINUTES, -1).coerceIn(0, 59)
-                            alarms = alarms.filter { it.timeInMinutes % 60 == minute }
-                        }
-                        if (hasExtra(AlarmClock.EXTRA_IS_PM)) {
-                            val isPm = getBooleanExtra(AlarmClock.EXTRA_IS_PM, false)
-                            alarms = alarms.filter {
-                                val hour = it.timeInMinutes / 60
-                                if (isPm) {
-                                    hour in 12..23
-                                } else {
-                                    hour in 0..11
-                                }
-                            }
-                        }
+                        val hour = if (hasExtra(AlarmClock.EXTRA_HOUR)) getIntExtra(AlarmClock.EXTRA_HOUR, -1) else null
+                        val minute = if (hasExtra(AlarmClock.EXTRA_MINUTES)) getIntExtra(AlarmClock.EXTRA_MINUTES, -1) else null
+                        val pm = if (hasExtra(AlarmClock.EXTRA_IS_PM)) getBooleanExtra(AlarmClock.EXTRA_IS_PM, false) else null
+                        alarms = alarms.filter { matchesAlarmClockTime(it.timeInMinutes, hour, minute, pm) }
                     }
 
                     AlarmClock.ALARM_SEARCH_MODE_NEXT -> {
-                        val next = alarmManager.nextAlarmClock
-                        val timeInMinutes =
-                            TimeUnit.MILLISECONDS.toMinutes(next.triggerTime).toInt()
-                        val dayBitToLookFor = if (timeInMinutes <= getCurrentDayMinutes()) {
-                            getTomorrowBit()
-                        } else {
-                            getTodayBit()
+                        ensureBackgroundThread {
+                            alarmController.nextAppAlarm()?.let(alarmController::skipExpectedAlarm)
+                            runOnUiThread { finish() }
                         }
-                        val dayToLookFor = if (timeInMinutes <= getCurrentDayMinutes()) {
-                            TOMORROW_BIT
-                        } else {
-                            TODAY_BIT
-                        }
-                        alarms = alarms.filter {
-                            it.timeInMinutes == timeInMinutes && (it.days.isBitSet(dayBitToLookFor) || it.days == dayToLookFor)
-                        }
+                        return
                     }
 
                     AlarmClock.ALARM_SEARCH_MODE_LABEL -> {
@@ -305,10 +294,7 @@ class IntentHandlerActivity : SimpleActivity() {
             }
 
             if (alarms.count() == 1) {
-                getSkipUpcomingAlarmPendingIntent(
-                    alarmId = alarms.first().id,
-                    notificationId = UPCOMING_ALARM_NOTIFICATION_ID
-                ).send()
+                alarmController.skipSelectedAlarm(alarms.first())
                 EventBus.getDefault().post(AlarmEvent.Refresh)
                 finish()
             } else if (alarms.count() > 1) {
@@ -318,10 +304,7 @@ class IntentHandlerActivity : SimpleActivity() {
                     titleResId = R.string.select_alarm_to_dismiss
                 ) {
                     if (it != null) {
-                        getSkipUpcomingAlarmPendingIntent(
-                            alarmId = it.id,
-                            notificationId = UPCOMING_ALARM_NOTIFICATION_ID
-                        ).send()
+                        alarmController.skipSelectedAlarm(it)
                     }
                     EventBus.getDefault().post(AlarmEvent.Refresh)
                     finish()
@@ -335,42 +318,40 @@ class IntentHandlerActivity : SimpleActivity() {
     private fun Intent.dismissTimer() {
         val uri = data
         if (uri == null) {
-            timerHelper.getTimers {
-                it.filter { it.state == TimerState.Finished }.forEach {
-                    getHideTimerPendingIntent(it.id!!).send()
+            timerHelper.readTimers { result ->
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val timers = result.getOrNull()
+                    if (timers == null) {
+                        toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    } else {
+                        timers.filter { it.state == TimerState.Finished }.mapNotNull { it.id }.forEach { id ->
+                            EventBus.getDefault().post(TimerEvent.DismissFinished(id))
+                        }
+                    }
+                    finish()
                 }
-                EventBus.getDefault().post(TimerEvent.Refresh)
-                finish()
             }
             return
         } else if (uri.scheme == URI_SCHEME) {
             val id = uri.schemeSpecificPart.toIntOrNull()
-            if (id != null) {
-                timerHelper.tryGetTimer(id) {
-                    if (it != null) {
-                        getHideTimerPendingIntent(it.id!!).send()
-                        EventBus.getDefault().post(TimerEvent.Refresh)
-                        finish()
-                    } else {
-                        finish()
-                    }
-                }
-                return
+            if (id != null && id > 0) {
+                // The central handler already does the ordered exact-row finished-state lookup.
+                EventBus.getDefault().post(TimerEvent.DismissFinished(id))
             }
         }
         finish()
     }
 
     private fun openEditAlarm(alarm: Alarm) {
-        EditAlarmDialog(this, alarm, onDismiss = { finish() }) {
-            alarm.id = it
-            startAlarm(alarm)
+        EditAlarmDialog(this, alarm, onDismiss = { finish() }) { saved ->
+            startAlarm(saved)
             finish()
         }
     }
 
     private fun openEditTimer(timer: Timer) {
-        EditTimerDialog(this, timer) {
+        EditTimerDialog(this, timer, keepPrefill = true, onCancel = { finish() }) {
             timer.id = it.toInt()
             startTimer(timer)
         }
@@ -382,41 +363,26 @@ class IntentHandlerActivity : SimpleActivity() {
     }
 
     private fun startTimer(timer: Timer) {
-        handleNotificationPermission { granted ->
-            val newState = TimerState.Running(
-                duration = timer.seconds.secondsToMillis,
-                tick = timer.seconds.secondsToMillis
-            )
-            val newTimer = timer.copy(state = newState)
-            fun notifyAndStartTimer() {
-                EventBus.getDefault().post(
-                    TimerEvent.Start(
-                        timerId = newTimer.id!!,
-                        duration = newTimer.seconds.secondsToMillis
-                    )
-                )
-                EventBus.getDefault().post(TimerEvent.Refresh)
-            }
+        val id = timer.id ?: return
+        fun notifyAndStartTimer() {
+            if (isFinishing || isDestroyed) return
+            EventBus.getDefault().post(TimerEvent.Start(id, timer.seconds.secondsToMillis))
+            finish()
+        }
 
+        handleNotificationPermission { granted ->
+            if (isFinishing || isDestroyed) return@handleNotificationPermission
             if (granted) {
-                timerHelper.insertOrUpdateTimer(newTimer) {
-                    notifyAndStartTimer()
-                    finish()
-                }
+                notifyAndStartTimer()
             } else {
                 PermissionRequiredDialog(
                     activity = this,
                     textId = org.fossify.commons.R.string.allow_notifications_reminders,
                     positiveActionCallback = {
                         openNotificationSettings()
-                        timerHelper.insertOrUpdateTimer(newTimer) {
-                            notifyAndStartTimer()
-                            finish()
-                        }
+                        notifyAndStartTimer()
                     },
-                    negativeActionCallback = {
-                        finish()
-                    }
+                    negativeActionCallback = { finish() },
                 )
             }
         }

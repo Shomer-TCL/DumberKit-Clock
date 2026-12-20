@@ -59,7 +59,7 @@ class AlarmTimePickerDialog(
                     val columns = listOf(binding.alarmTimePickerHours, binding.alarmTimePickerMinutes) +
                         listOfNotNull(binding.alarmTimePickerAmPm.takeIf { !use24Hour })
                     val keypad = KeypadNumberColumns(columns) { saveRow }
-                    keypad.focusFirst()
+                    alertDialog.window?.decorView?.let(keypad::attachToWindow)
                     alertDialog.setOnKeyListener { _, keyCode, event -> keypad.onKey(alertDialog.currentFocus, keyCode, event) }
                 }
             }

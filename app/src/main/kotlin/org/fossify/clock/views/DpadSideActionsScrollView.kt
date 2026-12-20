@@ -16,14 +16,27 @@ import org.fossify.commons.extensions.applyColorFilter
 
 /**
  * Root of a long Commons list dialog (alarm sounds): on keypad phones its OK / Cancel buttons sit under the whole
- * list. Once the dialog is shown, the list gets a green check (OK) and a red cross (Cancel) on its right instead,
- * like the time zones picker: right from any row jumps to the check, left from there goes back to the row.
+ * list. Once the dialog is shown, the list gets a green check (OK) and a red cross (Cancel) at its end side.
+ * Toward that side jumps to the check; away from it goes back to the selected sound row.
  * The dialog's own buttons are hidden and pressed by the icons, so the dialog's logic stays as it is.
  */
 class DpadSideActionsScrollView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : ScrollView(context, attrs) {
     private var saveIcon: ImageView? = null
     private var cancelIcon: ImageView? = null
     private var lastFocusedRow: View? = null
+    private var sideActionsRow: LinearLayout? = null
+
+    private fun sideAction(keyCode: Int, onList: Boolean): SoundSideActionKeys.Action {
+        if (keyCode != KeyEvent.KEYCODE_DPAD_LEFT && keyCode != KeyEvent.KEYCODE_DPAD_RIGHT) {
+            return SoundSideActionKeys.Action.PASS
+        }
+        val direction = sideActionsRow?.layoutDirection ?: layoutDirection
+        return SoundSideActionKeys.action(
+            left = keyCode == KeyEvent.KEYCODE_DPAD_LEFT,
+            rtl = direction == View.LAYOUT_DIRECTION_RTL,
+            onList = onList,
+        )
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -51,7 +64,7 @@ class DpadSideActionsScrollView @JvmOverloads constructor(context: Context, attr
             applyDpadFocusHighlight()
             setOnClickListener { button?.performClick() }
             setOnKeyListener { _, keyCode, event ->
-                if (keyCode != KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (sideAction(keyCode, onList = false) != SoundSideActionKeys.Action.RETURN_TO_ROW) {
                     return@setOnKeyListener false
                 }
                 if (event.action == KeyEvent.ACTION_DOWN) {
@@ -77,7 +90,7 @@ class DpadSideActionsScrollView @JvmOverloads constructor(context: Context, attr
             addView(cancel, LinearLayout.LayoutParams(size, size).apply { topMargin = padding })
         }
 
-        // [this list | check / cross], in place of the list
+        // Replace the list with a horizontal row; the controls are at its layout end.
         val index = parent.indexOfChild(this)
         val params = layoutParams
         parent.removeView(this)
@@ -90,6 +103,7 @@ class DpadSideActionsScrollView @JvmOverloads constructor(context: Context, attr
             })
         }
         parent.addView(row, index, params)
+        sideActionsRow = row
 
         (okButton.parent as? View)?.visibility = View.GONE
         saveIcon = save
@@ -98,7 +112,7 @@ class DpadSideActionsScrollView @JvmOverloads constructor(context: Context, attr
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val save = saveIcon
-        if (save != null && event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && hasFocus()) {
+        if (save != null && hasFocus() && sideAction(event.keyCode, onList = true) == SoundSideActionKeys.Action.GO_TO_SAVE) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 lastFocusedRow = findFocus()
                 save.requestFocus()

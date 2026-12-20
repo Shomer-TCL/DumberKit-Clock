@@ -25,25 +25,40 @@ import org.fossify.commons.extensions.setText
 import org.fossify.commons.extensions.setVisibleIf
 
 class MyDigitalTimeWidgetProvider : AppWidgetProvider() {
+    companion object {
+        // AppWidgetProvider instances may differ between broadcasts.
+        private val widgetUpdates = WidgetUpdateTargets()
+    }
+
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
-        performUpdate(context)
+        performUpdate(context, appWidgetManager, appWidgetIds)
     }
 
-    private fun performUpdate(context: Context) {
-        val appWidgetManager = AppWidgetManager.getInstance(context) ?: return
-        context.getClosestEnabledAlarmString { nextAlarm ->
-            appWidgetManager.getAppWidgetIds(getComponentName(context)).forEach {
-                RemoteViews(context.packageName, R.layout.widget_digital).apply {
-                    updateTexts(context, this, nextAlarm)
-                    updateColors(context, this)
-                    setupAppOpenIntent(context, this)
-                    appWidgetManager.updateAppWidget(it, this)
+    private fun performUpdate(context: Context, manager: AppWidgetManager, requested: IntArray) {
+        val app = context.applicationContext
+        val component = getComponentName(app)
+        val tickets = widgetUpdates.begin(requested, manager.getAppWidgetIds(component))
+        if (tickets.isEmpty()) return
+        val pendingResult = goAsync()
+        app.getClosestEnabledAlarmString { nextAlarm ->
+            try {
+                val installed = manager.getAppWidgetIds(component)
+                tickets.forEach { (id, ticket) ->
+                    if (!widgetUpdates.shouldPublish(id, ticket, installed) || nextAlarm == null) return@forEach
+                    RemoteViews(app.packageName, R.layout.widget_digital).apply {
+                        updateTexts(app, this, nextAlarm)
+                        updateColors(app, this)
+                        setupAppOpenIntent(app, this)
+                        manager.updateAppWidget(id, this)
+                    }
                 }
+            } finally {
+                pendingResult?.finish()
             }
         }
     }
@@ -110,7 +125,7 @@ class MyDigitalTimeWidgetProvider : AppWidgetProvider() {
         newOptions: Bundle?,
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        performUpdate(context)
+        performUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
     }
 
     private fun getMultiplyColoredBitmap(resourceId: Int, newColor: Int, context: Context): Bitmap {
