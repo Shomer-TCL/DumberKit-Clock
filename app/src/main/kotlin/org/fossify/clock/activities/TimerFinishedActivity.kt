@@ -28,7 +28,7 @@ import org.greenrobot.eventbus.ThreadMode
 
 /**
  * Full screen "time expired" for keypad phones, like the ringing alarm: a finished timer otherwise only rings through
- * its notification, hard to reach with keys. Left arrow or soft key restarts it; right arrow or soft key (or OK or Back) stops it.
+ * its notification, hard to reach with keys. Left arrow or soft key restarts it; right arrow or soft key (or OK, Back or a volume key) stops it.
  */
 class TimerFinishedActivity : SimpleActivity() {
     private val binding by viewBinding(ActivityTimerFinishedBinding::inflate)
@@ -118,7 +118,7 @@ class TimerFinishedActivity : SimpleActivity() {
         val restart = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_SOFT_LEFT -> true
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
-            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_SOFT_RIGHT -> false
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_SOFT_RIGHT, KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN -> false
             else -> {
                 if (event.action == KeyEvent.ACTION_DOWN) actionPress.cancel()
                 return super.dispatchKeyEvent(event)
