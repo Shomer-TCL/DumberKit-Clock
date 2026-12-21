@@ -12,10 +12,10 @@
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://ko-fi.com/lbockaj)
 
-A clock, alarm, stopwatch and timer for **keypad phones** – the Qin F21, Dumber Mini, Doov R77 Pro and other small
-Android phones with a D-pad and a T9 keypad. Clock apps are made for fingers: round dials to drag, switches to tap,
-alarms you swipe away. Here every screen, list and dialog works with the keys alone, there are no floating buttons
-and nothing to swipe, and the layout fits a 480×640 screen.
+A clock, alarm, stopwatch and timer for **keypad phones** – this copy is for the TCL Flip 2 (240x320, no touch);
+the original targets the Qin F21, Dumber Mini and other small Android phones with a D-pad and a T9 keypad. Clock apps
+are made for fingers: round dials to drag, switches to tap, alarms you swipe away. Here every screen, list and dialog
+works with the keys alone, and there are no floating buttons and nothing to swipe.
 
 It's built on [Fossify Clock](https://github.com/FossifyOrg/Clock), so it keeps its alarms, timers, stopwatch, time
 zones and themes. Touch is switched off inside the app, so nothing gets pressed by accident in your pocket.

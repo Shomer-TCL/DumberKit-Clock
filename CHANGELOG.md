@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.0.2] - 2026-12-03
+### Changed
+- Shomer copy for the TCL Flip 2: app id `com.shomer.clock`, the left soft key opens the screen's menu, OK acts on
+  release, Shomer colors with a blue accent and a bolder focus frame
+
 ## [1.0.1] - 2026-10-16
 ### Fixed
 - The warning "You are using a fake version of the app", which Commons showed now and then, no longer shows up
