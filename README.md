@@ -150,6 +150,10 @@ Requires Android 8.0 or newer.
 - Install identity: `com.shomer.clock` on API 26+. No specific privileged permission grant, `privapp-permissions` XML entry, platform signing, or default role is required for basic clock and stopwatch use. The Kotlin namespace `org.fossify.clock` and the existing exported stopwatch intent are not different install identities.
 - Keep the Android alarm and notification services available. Keypad apps can route standard Android alarm/timer intents to the Clock app. A widget requires a launcher that hosts Android widgets; the Clock app does not replace the launcher or SystemUI.
 - For alarms and timers, leave the notification channels enabled. On newer Android versions, check the app's notification, exact-alarm and full-screen access where applicable; these are Android version-specific rules or special access settings, not `privapp-permissions` entries. The existing lock-screen overlay path separately depends on Android's display-over-other-apps setting. The Settings → Alarm readiness screen reports these states.
+- The TCL Flip 2 has no touch screen, and Android 11 opens the full app list for *Display over other apps*, so the
+  app's own request can't be finished with the keys. Grant it ahead in the ROM, or once over adb:
+  `adb shell appops set com.shomer.clock SYSTEM_ALERT_WINDOW allow`. Without it, an alarm that rings while the phone
+  is in use can only be heard.
 - Check scheduled delivery, lock-screen alarms, permission denial and physical D-pad/flip behavior using the [device checklist](docs/alarm-device-checks.md) on the target ROM.
 
 ## Build
