@@ -131,7 +131,7 @@ fun Context.dpadPopupMenu(anchor: View) = PopupMenu(ContextThemeWrapper(this, dp
 
 /**
  * Top bar for keypad phones: always filled with the colored top bar color (instead of turning colored only when
- * scrolled), 40dp high with a smaller title, and no back arrow (the phone has a Back key).
+ * scrolled), compact (dpad_toolbar_height) with a smaller title, and no back arrow (the phone has a Back key).
  */
 fun BaseSimpleActivity.dpadCompactTopBar(appBar: MyAppBarLayout, scrollingView: NestedScrollView?) {
     scrollingView?.setOnScrollChangeListener(null as NestedScrollView.OnScrollChangeListener?)
