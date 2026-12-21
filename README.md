@@ -154,6 +154,19 @@ Requires Android 8.0 or newer.
   app's own request can't be finished with the keys. Grant it ahead in the ROM, or once over adb:
   `adb shell appops set com.shomer.clock SYSTEM_ALERT_WINDOW allow`. Without it, an alarm that rings while the phone
   is in use can only be heard.
+  In the ROM, an init `.rc` can set it once the phone has booted:
+
+  ```
+  on property:sys.boot_completed=1
+      exec - system system -- /system/bin/cmd appops set com.shomer.clock SYSTEM_ALERT_WINDOW allow
+  ```
+- Stock clock: the AOSP clock (`DeskClock`, `com.android.deskclock`) also handles `SET_ALARM`, `SET_TIMER` and
+  `SHOW_ALARMS`, so with both installed Android asks which app to use, and two apps can ring. Leave it out of the
+  image: drop `DeskClock` from `PRODUCT_PACKAGES`, or add `overrides: ["DeskClock"]` to the Clock module
+  (`android_app_import` for the `com.shomer.clock` APK). Use the stock module's name on the target build if it differs.
+- No power-save (Doze) allowlist is needed: alarms are set with `setAlarmClock`, which Android lets through Doze and
+  app standby, and the upcoming-alarm notice uses `setExactAndAllowWhileIdle`. A `<allow-in-power-save>` entry
+  would not change either.
 - Check scheduled delivery, lock-screen alarms, permission denial and physical D-pad/flip behavior using the [device checklist](docs/alarm-device-checks.md) on the target ROM.
 
 ## Build
