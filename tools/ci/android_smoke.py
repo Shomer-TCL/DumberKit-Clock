@@ -1,5 +1,6 @@
 """Black-box Android 11 smoke on the ephemeral CI device, not a handset."""
 import os
+import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -26,9 +27,25 @@ def key(name):
     shell("input", "keyevent", "KEYCODE_" + name)
 
 
+SCREEN = []
+
+
+def dump_screen():
+    # Like "uiautomator dump", minus its wait for an idle screen (see tools/ci/ShomerDump.java).
+    if not SCREEN:
+        sizes = re.findall(r"(\d+)x(\d+)", shell("wm", "size"))
+        SCREEN.extend(sizes[-1])
+    return subprocess.run(
+        ("adb", "shell", "CLASSPATH=/data/local/tmp/shomerdump.jar:/system/framework/uiautomator.jar "
+         "app_process /system/bin ShomerDump " + DUMP_PATH + " " + " ".join(SCREEN) + " 2>&1"),
+        text=True, timeout=25, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.strip()
+
+
 def snapshot():
     shell("rm", "-f", DUMP_PATH)
-    shell("uiautomator", "dump", DUMP_PATH)
+    output = dump_screen()
+    if "dumped to" not in output:
+        raise subprocess.SubprocessError(output)
     return [
         node.attrib for node in ET.fromstring(adb("exec-out", "cat", DUMP_PATH)).iter("node")
         if node.get("package") == PACKAGE
@@ -53,7 +70,8 @@ def wait_until(what, condition, seconds=30):
     try:
         print("resumed:", [line.strip() for line in shell("dumpsys", "activity", "activities").splitlines()
                            if "ResumedActivity" in line][:2])
-        shell("uiautomator", "dump", DUMP_PATH)
+        shell("rm", "-f", DUMP_PATH)
+        print(dump_screen())
         for node in ET.fromstring(adb("exec-out", "cat", DUMP_PATH)).iter("node"):
             if node.get("text") or node.get("resource-id"):
                 print("screen:", node.get("package"), node.get("resource-id", "").rsplit("/", 1)[-1],

@@ -48,4 +48,15 @@ shopt -s nullglob
 apks=(app/build/outputs/apk/foss/debug/*.apk)
 (( ${#apks[@]} == 1 ))
 adb install -g "${apks[0]}"
+# The clock screen redraws every second, so "uiautomator dump" never sees the idle second
+# it waits for and writes nothing. Build a small dumper that reads the screen through the
+# same uiautomator classes without that wait.
+build_tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+dump_out="$RUNNER_TEMP/shomerdump"
+mkdir -p "$dump_out"
+javac -source 11 -target 11 -nowarn -cp "$ANDROID_HOME/platforms/android-36/android.jar" \
+  -d "$dump_out" tools/ci/ShomerDump.java
+"$build_tools/d8" --min-api 30 --lib "$ANDROID_HOME/platforms/android-36/android.jar" \
+  --output "$dump_out/shomerdump.jar" "$dump_out/ShomerDump.class"
+adb push "$dump_out/shomerdump.jar" /data/local/tmp/shomerdump.jar
 python3 tools/ci/android_smoke.py
