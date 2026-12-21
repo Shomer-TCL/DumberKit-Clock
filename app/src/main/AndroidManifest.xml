@@ -109,12 +109,10 @@
             </intent-filter>
         </activity>
 
+        <!-- About was removed; keep the Commons About screen out of the merged manifest -->
         <activity
             android:name="org.fossify.commons.activities.AboutActivity"
-            android:configChanges="orientation"
-            android:exported="false"
-            android:label="@string/about"
-            android:parentActivityName=".activities.MainActivity" />
+            tools:node="remove" />
 
         <activity
             android:name="org.fossify.commons.activities.CustomizationActivity"
