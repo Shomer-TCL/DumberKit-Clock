@@ -19,6 +19,7 @@ open class SimpleActivity : BaseSimpleActivity() {
      */
     protected open val dpadRows = false
     private val okHold = OkHold()
+    private var softRightDownTime = -1L
     private val cancelOkOnFocusChange = ViewTreeObserver.OnGlobalFocusChangeListener { old, new ->
         if (old !== new) okHold.cancel()
     }
@@ -34,13 +35,30 @@ open class SimpleActivity : BaseSimpleActivity() {
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
-        if (!hasFocus) okHold.cancel()
+        if (!hasFocus) {
+            okHold.cancel()
+            softRightDownTime = -1L
+        }
         super.onWindowFocusChanged(hasFocus)
     }
 
     protected fun interruptOkHoldForOtherKey(event: KeyEvent) = okHold.interruptForOtherKey(event)
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // The right soft key is Back, acted on its own release like Back
+        if (event.keyCode == KeyEvent.KEYCODE_SOFT_RIGHT) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) {
+                    softRightDownTime = if (event.isCanceled) -1L else event.downTime
+                }
+                KeyEvent.ACTION_UP -> {
+                    val pressed = softRightDownTime == event.downTime && !event.isCanceled
+                    softRightDownTime = -1L
+                    if (pressed && hasWindowFocus()) onBackPressedDispatcher.onBackPressed()
+                }
+            }
+            return true
+        }
         if (dpadRows) {
             interruptOkHoldForOtherKey(event)
             val focused = currentFocus

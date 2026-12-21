@@ -1,6 +1,7 @@
 package org.fossify.clock.helpers
 
 import android.content.res.ColorStateList
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AbsListView
@@ -21,6 +22,7 @@ import org.fossify.clock.R
  */
 fun prepareWindowForKeys(root: View) {
     val rows = ArrayList<View>()
+    val buttons = ArrayList<View>()
     fun collect(view: View) {
         if (!view.isShown) {
             return
@@ -33,6 +35,9 @@ fun prepareWindowForKeys(root: View) {
 
         // radio buttons and checkboxes are buttons too, the dialog's own buttons are not rows
         val isDialogButton = view is Button && view !is CompoundButton
+        if (isDialogButton) {
+            buttons.add(view)
+        }
         if (isDialogButton && view.getTag(R.id.dpad_focus_prepared) == null) {
             val button = view as Button
             button.setTag(R.id.dpad_focus_prepared, true)
@@ -59,6 +64,25 @@ fun prepareWindowForKeys(root: View) {
         it.setTag(R.id.dpad_focus_prepared, true)
         it.isFocusable = true
         it.applyDpadFocusHighlight()
+    }
+
+    // the left soft key presses the dialog's cancel (negative) button, from its rows and buttons
+    val cancel = root.findViewById<View>(android.R.id.button2)
+    if (cancel != null && cancel.isShown) {
+        var armed = false
+        val softLeft = View.OnKeyListener { _, keyCode, event ->
+            if (keyCode != KeyEvent.KEYCODE_SOFT_LEFT) return@OnKeyListener false
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) armed = !event.isCanceled
+                KeyEvent.ACTION_UP -> {
+                    // only a press that started in this dialog, not the release of the key that opened it
+                    if (armed && !event.isCanceled && cancel.isShown && cancel.isEnabled) cancel.performClick()
+                    armed = false
+                }
+            }
+            true
+        }
+        (rows + buttons).forEach { it.setOnKeyListener(softLeft) }
     }
 
     val focused = root.findFocus()

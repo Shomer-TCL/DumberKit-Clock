@@ -586,7 +586,9 @@ class MainActivity : SimpleActivity() {
         // A popup or a screen opened on down would receive the following key-up itself.
         // Pair the release with the screen that received the down; Home keeps Android's normal Back.
         val menuKey = event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_SOFT_LEFT
-        if (menuKey || (event.keyCode == KeyEvent.KEYCODE_BACK && !showingHome)) {
+        // The right soft key is Back too; on Home it falls through to SimpleActivity, which does Back.
+        val backKey = event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_SOFT_RIGHT
+        if (menuKey || (backKey && !showingHome)) {
             val owner = if (showingHome) null else binding.viewPager
             val key = OkPressKey(event.keyCode, event.deviceId, event.downTime)
             val focused = hasWindowFocus()
