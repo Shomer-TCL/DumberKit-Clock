@@ -12,10 +12,10 @@
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://ko-fi.com/lbockaj)
 
-A clock, alarm, stopwatch and timer for **keypad phones** – the Qin F21, Dumber Mini, Doov R77 Pro and other small
-Android phones with a D-pad and a T9 keypad. Clock apps are made for fingers: round dials to drag, switches to tap,
-alarms you swipe away. Here every screen, list and dialog works with the keys alone, there are no floating buttons
-and nothing to swipe, and the layout fits a 480×640 screen.
+A clock, alarm, stopwatch and timer for **keypad phones** – this copy is for the TCL Flip 2 (240x320, no touch);
+the original targets the Qin F21, Dumber Mini and other small Android phones with a D-pad and a T9 keypad. Clock apps
+are made for fingers: round dials to drag, switches to tap, alarms you swipe away. Here every screen, list and dialog
+works with the keys alone, and there are no floating buttons and nothing to swipe.
 
 It's built on [Fossify Clock](https://github.com/FossifyOrg/Clock), so it keeps its alarms, timers, stopwatch, time
 zones and themes. Touch is switched off inside the app, so nothing gets pressed by accident in your pocket.
@@ -150,6 +150,10 @@ Requires Android 8.0 or newer.
 - Install identity: `com.shomer.clock` on API 26+. No specific privileged permission grant, `privapp-permissions` XML entry, platform signing, or default role is required for basic clock and stopwatch use. The Kotlin namespace `org.fossify.clock` and the existing exported stopwatch intent are not different install identities.
 - Keep the Android alarm and notification services available. Keypad apps can route standard Android alarm/timer intents to the Clock app. A widget requires a launcher that hosts Android widgets; the Clock app does not replace the launcher or SystemUI.
 - For alarms and timers, leave the notification channels enabled. On newer Android versions, check the app's notification, exact-alarm and full-screen access where applicable; these are Android version-specific rules or special access settings, not `privapp-permissions` entries. The existing lock-screen overlay path separately depends on Android's display-over-other-apps setting. The Settings → Alarm readiness screen reports these states.
+- The TCL Flip 2 has no touch screen, and Android 11 opens the full app list for *Display over other apps*, so the
+  app's own request can't be finished with the keys. Grant it ahead in the ROM, or once over adb:
+  `adb shell appops set com.shomer.clock SYSTEM_ALERT_WINDOW allow`. Without it, an alarm that rings while the phone
+  is in use can only be heard.
 - Check scheduled delivery, lock-screen alarms, permission denial and physical D-pad/flip behavior using the [device checklist](docs/alarm-device-checks.md) on the target ROM.
 
 ## Build
