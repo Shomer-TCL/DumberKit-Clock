@@ -76,6 +76,8 @@ class App : FossifyApp(), LifecycleObserver {
 
     override fun onCreate() {
         super.onCreate()
+        // every activity, Commons' too: TCL's MenuBar never shows
+        org.fossify.clock.helpers.TclMenuBar.install(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
         EventBus.getDefault().register(this)
         usePurpleIconByDefault()

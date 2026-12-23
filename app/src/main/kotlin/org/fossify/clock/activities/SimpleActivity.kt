@@ -25,6 +25,8 @@ open class SimpleActivity : BaseSimpleActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // before the content: Android 8 and 9 have no pre-create callback
+        org.fossify.clock.helpers.TclMenuBar.beforeContent(this)
         super.onCreate(savedInstanceState)
         if (dpadRows) window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener(cancelOkOnFocusChange)
     }
