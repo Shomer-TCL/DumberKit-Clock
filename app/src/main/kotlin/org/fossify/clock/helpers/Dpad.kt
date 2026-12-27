@@ -35,8 +35,8 @@ fun Context.dpadSaveGreen() = ContextCompat.getColor(this, if (isDpadDarkTheme()
 
 fun Context.dpadCancelRed() = ContextCompat.getColor(this, if (isDpadDarkTheme()) R.color.dpad_cancel_red else R.color.dpad_cancel_red_on_light)
 
-/** What is switched off is dimmed; on the creamy page less, or it couldn't be read. */
-fun Context.dpadOffAlpha() = if (shomerLook().creamy) 0.7f else 0.45f
+/** What is switched off is dimmed; on the light page less, or it couldn't be read. */
+fun Context.dpadOffAlpha() = if (shomerLook().light) 0.7f else 0.45f
 
 fun View.applyDpadFocusHighlight() {
     foreground = context.dpadFocusForeground()
@@ -123,7 +123,7 @@ private const val FOCUS_RETRY_DELAY_MS = 50L
 fun Context.isDpadDarkTheme(): Boolean = getProperBackgroundColor().getContrastColor() == Color.WHITE
 
 fun Context.dpadPopupTheme(): Int = if (shomerLook().shomer) {
-    if (shomerLook().creamy) R.style.ThemeOverlay_Shomer_Light else R.style.ThemeOverlay_Shomer_Dark
+    if (shomerLook().light) R.style.ThemeOverlay_Shomer_Light else R.style.ThemeOverlay_Shomer_Dark
 } else if (isDpadDarkTheme()) R.style.DpadPopupOverlay_Dark else R.style.DpadPopupOverlay_Light
 
 /** A popup menu matching the app's light/dark colors (the plain one is always dark). */
