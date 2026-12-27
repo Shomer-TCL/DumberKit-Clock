@@ -2,6 +2,7 @@
 <resources>
     <item name="dpad_touch_blocker" type="id" />
     <item name="dpad_focus_prepared" type="id" />
+    <item name="dpad_softkey_bar" type="id" />
     <item name="dpad_press_binding" type="id" />
     <!-- Compact sizes for the TCL Flip 2 (240x320) -->
     <dimen name="dpad_toolbar_height">28dp</dimen>
@@ -15,6 +16,8 @@
     <dimen name="dpad_picker_text_size">30sp</dimen>
     <color name="dpad_save_green">#43A047</color>
     <color name="dpad_cancel_red">#E53935</color>
+    <color name="dpad_save_green_on_light">#1B6E32</color>
+    <color name="dpad_cancel_red_on_light">#B3261E</color>
     <dimen name="dpad_side_action_size">56dp</dimen>
     <dimen name="dpad_side_action_padding">10dp</dimen>
     <dimen name="dpad_laps_scroll_step">48dp</dimen>

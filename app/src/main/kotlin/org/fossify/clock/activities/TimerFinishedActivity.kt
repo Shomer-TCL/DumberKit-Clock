@@ -1,5 +1,6 @@
 package org.fossify.clock.activities
 
+import org.fossify.clock.theme.ShomerRecolored
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -30,7 +31,7 @@ import org.greenrobot.eventbus.ThreadMode
  * Full screen "time expired" for keypad phones, like the ringing alarm: a finished timer otherwise only rings through
  * its notification, hard to reach with keys. Left arrow or soft key restarts it; right arrow or soft key (or OK, Back or a volume key) stops it.
  */
-class TimerFinishedActivity : SimpleActivity() {
+class TimerFinishedActivity : SimpleActivity(), ShomerRecolored {
     private val binding by viewBinding(ActivityTimerFinishedBinding::inflate)
     private val selection = TimerFinishedSelection()
     private val actionPress = OkPress()
@@ -61,6 +62,11 @@ class TimerFinishedActivity : SimpleActivity() {
     override fun onDestroy() {
         super.onDestroy()
         EventBus.getDefault().unregister(this)
+    }
+
+    override fun onShomerLookChanged() {
+        updateTextColors(binding.root)
+        setupViews()
     }
 
     private fun setupViews() {

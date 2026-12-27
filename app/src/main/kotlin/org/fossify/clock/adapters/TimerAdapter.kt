@@ -1,5 +1,6 @@
 package org.fossify.clock.adapters
 
+import org.fossify.clock.helpers.dpadOffAlpha
 import android.annotation.SuppressLint
 import android.view.KeyEvent
 import org.fossify.clock.dpad.OkPressKey
@@ -253,7 +254,7 @@ class TimerAdapter(
                 DpadSwitchDrawable(
                     isOn = timer.state is Running,
                     onColor = properPrimaryColor,
-                    offColor = textColor.adjustAlpha(0.45f),
+                    offColor = textColor.adjustAlpha(activity.dpadOffAlpha()),
                     knobColor = if (timer.state is Running) properPrimaryColor.getContrastColor() else backgroundColor,
                     density = resources.displayMetrics.density
                 )

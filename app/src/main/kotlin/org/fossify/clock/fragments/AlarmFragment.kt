@@ -84,6 +84,8 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
         setupViews()
     }
 
+    override fun onShomerLookChanged() = setupViews()
+
     fun showSortingDialog() {
         ChangeAlarmSortDialog(activity as SimpleActivity) {
             setupAlarms()

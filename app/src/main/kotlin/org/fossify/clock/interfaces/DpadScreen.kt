@@ -18,4 +18,7 @@ interface DpadScreen {
 
     /** Keys the screen handles itself before the focused view gets them; true if consumed. */
     fun onDpadKey(event: KeyEvent): Boolean = false
+
+    /** The phone went from light to dark or back while the screen is open: only its colors change. */
+    fun onShomerLookChanged() = Unit
 }

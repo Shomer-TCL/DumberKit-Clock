@@ -130,6 +130,12 @@ class StopwatchFragment : Fragment(), DpadScreen {
         }
     }
 
+    override fun onShomerLookChanged() {
+        setupViews()
+        updateIcons(Stopwatch.state)
+        updateSortingIndicators(lapSorting)
+    }
+
     override fun onPause() {
         cancelDpadPress()
         super.onPause()

@@ -60,21 +60,21 @@
 
         <activity
             android:name=".activities.IntentHandlerActivity"
-            android:configChanges="orientation"
+            android:configChanges="orientation|uiMode"
             android:exported="false"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustPan" />
 
         <activity
             android:name=".activities.MainActivity"
-            android:configChanges="orientation"
+            android:configChanges="orientation|uiMode"
             android:exported="false"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustPan" />
 
         <activity
             android:name=".activities.TimerFinishedActivity"
-            android:configChanges="orientation|screenSize|screenLayout"
+            android:configChanges="orientation|screenSize|screenLayout|uiMode"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
@@ -83,7 +83,7 @@
 
         <activity
             android:name=".activities.AlarmActivity"
-            android:configChanges="orientation|screenSize|screenLayout"
+            android:configChanges="orientation|screenSize|screenLayout|uiMode"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
@@ -123,12 +123,13 @@
 
         <activity
             android:name=".activities.SnoozeReminderActivity"
-            android:configChanges="orientation"
+            android:configChanges="orientation|uiMode"
             android:exported="false"
             android:theme="@style/Theme.Transparent" />
 
         <activity
             android:name=".activities.WidgetDigitalConfigureActivity"
+            android:configChanges="uiMode"
             android:exported="true"
             android:screenOrientation="portrait"
             android:theme="@style/MyWidgetConfigTheme">
@@ -139,6 +140,7 @@
 
         <activity
             android:name=".activities.WidgetAnalogueConfigureActivity"
+            android:configChanges="uiMode"
             android:exported="true"
             android:screenOrientation="portrait"
             android:theme="@style/MyWidgetConfigTheme">

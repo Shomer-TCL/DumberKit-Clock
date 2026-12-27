@@ -1,5 +1,7 @@
 package org.fossify.clock.views
 
+import org.fossify.clock.helpers.dpadCancelRed
+import org.fossify.clock.helpers.dpadSaveGreen
 import android.content.Context
 import android.util.AttributeSet
 import android.view.Gravity
@@ -9,7 +11,6 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import androidx.core.content.ContextCompat
 import org.fossify.clock.R
 import org.fossify.clock.helpers.applyDpadFocusHighlight
 import org.fossify.commons.extensions.applyColorFilter
@@ -57,7 +58,7 @@ class DpadSideActionsScrollView @JvmOverloads constructor(context: Context, attr
         val padding = resources.getDimensionPixelSize(R.dimen.dpad_side_action_padding)
         fun icon(drawable: Int, color: Int, description: Int, button: View?) = ImageView(context).apply {
             setImageResource(drawable)
-            applyColorFilter(ContextCompat.getColor(context, color))
+            applyColorFilter(color)
             contentDescription = context.getString(description)
             setPadding(padding, padding, padding, padding)
             isFocusable = true
@@ -74,8 +75,8 @@ class DpadSideActionsScrollView @JvmOverloads constructor(context: Context, attr
             }
         }
 
-        val save = icon(org.fossify.commons.R.drawable.ic_check_vector, R.color.dpad_save_green, org.fossify.commons.R.string.save, okButton)
-        val cancel = icon(org.fossify.commons.R.drawable.ic_cross_vector, R.color.dpad_cancel_red, org.fossify.commons.R.string.cancel, cancelButton)
+        val save = icon(org.fossify.commons.R.drawable.ic_check_vector, context.dpadSaveGreen(), org.fossify.commons.R.string.save, okButton)
+        val cancel = icon(org.fossify.commons.R.drawable.ic_cross_vector, context.dpadCancelRed(), org.fossify.commons.R.string.cancel, cancelButton)
         // up/down only switch between the two icons
         save.id = View.generateViewId()
         cancel.id = View.generateViewId()

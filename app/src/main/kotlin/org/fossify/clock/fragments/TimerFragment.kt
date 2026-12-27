@@ -128,10 +128,16 @@ class TimerFragment : Fragment(), DpadScreen {
 
     override fun onResume() {
         super.onResume()
+        updateColors()
+        refreshTimers()
+    }
+
+    override fun onShomerLookChanged() = updateColors()
+
+    private fun updateColors() {
         requireContext().updateTextColors(binding.root)
         binding.timersAdd.dpadAddRowIcon.applyColorFilter(requireContext().getProperTextColor())
         initOrUpdateAdapter()
-        refreshTimers()
     }
 
     fun showSortingDialog() {

@@ -1,9 +1,10 @@
 package org.fossify.clock.dialogs
 
+import org.fossify.clock.helpers.dpadCancelRed
+import org.fossify.clock.helpers.dpadSaveGreen
 import android.view.KeyEvent
 import android.view.View
 import androidx.appcompat.app.AlertDialog
-import androidx.core.content.ContextCompat
 import org.fossify.clock.R
 import org.fossify.clock.activities.SimpleActivity
 import org.fossify.clock.databinding.DialogSelectDaysBinding
@@ -49,8 +50,8 @@ class SelectDaysDialog(val activity: SimpleActivity, days: Int, val callback: (d
         }
 
         binding.apply {
-            selectDaysSave.applyColorFilter(ContextCompat.getColor(activity, R.color.dpad_save_green))
-            selectDaysCancel.applyColorFilter(ContextCompat.getColor(activity, R.color.dpad_cancel_red))
+            selectDaysSave.applyColorFilter(activity.dpadSaveGreen())
+            selectDaysCancel.applyColorFilter(activity.dpadCancelRed())
             listOf(selectDaysSave, selectDaysCancel).forEach { it.applyDpadFocusHighlight() }
             selectDaysSave.setOnClickListener {
                 callback(selectedDays)

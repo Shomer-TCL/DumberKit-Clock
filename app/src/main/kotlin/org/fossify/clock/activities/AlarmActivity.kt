@@ -1,5 +1,7 @@
 package org.fossify.clock.activities
 
+import org.fossify.clock.helpers.recolorPickers
+import org.fossify.clock.theme.ShomerRecolored
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.res.Configuration
@@ -42,7 +44,7 @@ import org.greenrobot.eventbus.ThreadMode
 import kotlin.math.max
 import kotlin.math.min
 
-class AlarmActivity : SimpleActivity() {
+class AlarmActivity : SimpleActivity(), ShomerRecolored {
     companion object {
         private const val REMINDER_DRAGGABLE_BACKGROUND_ALPHA = 0.2f
         private const val REMINDER_GUIDE_SHOW_DURATION = 2000L
@@ -100,6 +102,18 @@ class AlarmActivity : SimpleActivity() {
         binding.dismissLabel.setText(R.string.dpad_alarm_dismiss)
         binding.reminderGuide.visibility = View.GONE
         binding.reminderTitle.visibility = View.GONE
+        colorHints()
+    }
+
+    /** The phone went from light to dark or back: the alarm keeps ringing as it is, only its colors change. */
+    override fun onShomerLookChanged() {
+        updateTextColors(binding.root)
+        colorButtons()
+        colorHints()
+        recolorPickers()
+    }
+
+    private fun colorHints() {
         val textColor = getProperTextColor()
         binding.reminderLeftHint.applyColorFilter(textColor)
         binding.reminderRightHint.applyColorFilter(textColor)
@@ -144,17 +158,21 @@ class AlarmActivity : SimpleActivity() {
         super.onPause()
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    private fun setupAlarmButtons() {
-        binding.reminderDraggableBackground.startAnimation(
-            AnimationUtils.loadAnimation(this, R.anim.pulsing_animation)
-        )
+    private fun colorButtons() {
         binding.reminderDraggableBackground.applyColorFilter(getProperPrimaryColor())
 
         val textColor = getProperTextColor()
         binding.reminderDismiss.applyColorFilter(textColor)
         binding.reminderDraggable.applyColorFilter(textColor)
         binding.reminderSnooze.applyColorFilter(textColor)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupAlarmButtons() {
+        binding.reminderDraggableBackground.startAnimation(
+            AnimationUtils.loadAnimation(this, R.anim.pulsing_animation)
+        )
+        colorButtons()
 
         var minDragX = 0f
         var maxDragX = 0f

@@ -1,0 +1,450 @@
+{
+ "setup": [],
+ "screens": [
+  {
+   "name": "home",
+   "start": "am start -W -f 0x10008000 -n com.shomer.clock/org.fossify.clock.activities.MainActivity",
+   "keys": [
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "home-row",
+   "keys": [
+    "DPAD_DOWN",
+    "DPAD_DOWN"
+   ]
+  },
+  {
+   "name": "home-menu",
+   "keys": [
+    "MENU",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "clock",
+   "start": "am start -W -f 0x10008000 -n com.shomer.clock/org.fossify.clock.activities.MainActivity",
+   "keys": [
+    "sleep 1",
+    "8",
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "clock-switched",
+   "keys": [
+    "sh:if [ \"$(settings get secure ui_night_mode)\" = 2 ]; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 3"
+   ]
+  },
+  {
+   "name": "clock-menu",
+   "keys": [
+    "sh:if [ \"$(settings get secure ui_night_mode)\" = 2 ]; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 3",
+    "MENU",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "zones",
+   "keys": [
+    "BACK",
+    "MENU",
+    "sleep 1",
+    "DPAD_DOWN",
+    "DPAD_CENTER",
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "zones-switched",
+   "keys": [
+    "DPAD_DOWN",
+    "DPAD_CENTER",
+    "sh:if [ \"$(settings get secure ui_night_mode)\" = 2 ]; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 3"
+   ]
+  },
+  {
+   "name": "zones-save",
+   "keys": [
+    "sh:if [ \"$(settings get secure ui_night_mode)\" = 2 ]; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 3",
+    "DPAD_RIGHT"
+   ]
+  },
+  {
+   "name": "zone-rename",
+   "keys": [
+    "BACK",
+    "sleep 1",
+    "DPAD_UP",
+    "DPAD_UP",
+    "DPAD_UP",
+    "DPAD_CENTER",
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "alarms",
+   "start": "am start -W -f 0x10008000 -n com.shomer.clock/org.fossify.clock.activities.MainActivity",
+   "keys": [
+    "sleep 1",
+    "9",
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "alarms-off-row",
+   "keys": [
+    "DPAD_DOWN",
+    "DPAD_DOWN"
+   ]
+  },
+  {
+   "name": "alarms-switched",
+   "keys": [
+    "sh:if [ \"$(settings get secure ui_night_mode)\" = 2 ]; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 3"
+   ]
+  },
+  {
+   "name": "alarms-menu",
+   "keys": [
+    "sh:if [ \"$(settings get secure ui_night_mode)\" = 2 ]; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 3",
+    "MENU",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "alarms-sort",
+   "keys": [
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_CENTER",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "alarm-edit",
+   "keys": [
+    "BACK",
+    "sleep 1",
+    "DPAD_UP",
+    "DPAD_UP",
+    "DPAD_CENTER",
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "alarm-edit-repeat",
+   "keys": [
+    "DPAD_DOWN"
+   ]
+  },
+  {
+   "name": "alarm-days",
+   "keys": [
+    "DPAD_CENTER",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "alarm-days-save",
+   "keys": [
+    "DPAD_RIGHT"
+   ]
+  },
+  {
+   "name": "alarm-edit-vibrate",
+   "keys": [
+    "BACK",
+    "sleep 1",
+    "DPAD_DOWN"
+   ]
+  },
+  {
+   "name": "alarm-label",
+   "keys": [
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "sh:input text ABC",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "alarm-label-switched",
+   "keys": [
+    "sh:if [ \"$(settings get secure ui_night_mode)\" = 2 ]; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 3"
+   ]
+  },
+  {
+   "name": "alarm-edit-save",
+   "keys": [
+    "sh:if [ \"$(settings get secure ui_night_mode)\" = 2 ]; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 3",
+    "DPAD_DOWN",
+    "DPAD_DOWN"
+   ]
+  },
+  {
+   "name": "alarm-sound",
+   "keys": [
+    "DPAD_UP",
+    "DPAD_UP",
+    "DPAD_UP",
+    "DPAD_CENTER",
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "alarm-time",
+   "keys": [
+    "BACK",
+    "sleep 1",
+    "DPAD_UP",
+    "DPAD_UP",
+    "DPAD_UP",
+    "DPAD_CENTER",
+    "sleep 1",
+    "DPAD_RIGHT"
+   ]
+  },
+  {
+   "name": "alarm-time-switched",
+   "keys": [
+    "sh:if [ \"$(settings get secure ui_night_mode)\" = 2 ]; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 3"
+   ]
+  },
+  {
+   "name": "stopwatch",
+   "start": "am start -W -f 0x10008000 -n com.shomer.clock/org.fossify.clock.activities.MainActivity",
+   "keys": [
+    "sh:if [ \"$(settings get secure ui_night_mode)\" = 2 ]; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 2",
+    "10",
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "stopwatch-laps",
+   "keys": [
+    "DPAD_CENTER",
+    "sleep 2",
+    "DPAD_RIGHT",
+    "sleep 2",
+    "DPAD_RIGHT",
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "stopwatch-switched",
+   "keys": [
+    "sh:if [ \"$(settings get secure ui_night_mode)\" = 2 ]; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 3"
+   ]
+  },
+  {
+   "name": "stopwatch-paused",
+   "keys": [
+    "sh:if [ \"$(settings get secure ui_night_mode)\" = 2 ]; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 3",
+    "DPAD_CENTER",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "timers",
+   "start": "am start -W -f 0x10008000 -n com.shomer.clock/org.fossify.clock.activities.MainActivity",
+   "keys": [
+    "DPAD_LEFT",
+    "sleep 1",
+    "11",
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "timer-running",
+   "keys": [
+    "DPAD_RIGHT",
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "timer-switched",
+   "keys": [
+    "sh:if [ \"$(settings get secure ui_night_mode)\" = 2 ]; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 3"
+   ]
+  },
+  {
+   "name": "timer-edit",
+   "keys": [
+    "sh:if [ \"$(settings get secure ui_night_mode)\" = 2 ]; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 3",
+    "DPAD_LEFT",
+    "sleep 1",
+    "DPAD_CENTER",
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "timer-edit-time",
+   "keys": [
+    "DPAD_CENTER",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "timer-finished",
+   "start": "am start -W -f 0x10008000 -n com.shomer.clock/org.fossify.clock.activities.MainActivity",
+   "keys": [
+    "sleep 1",
+    "11",
+    "sleep 2",
+    "DPAD_DOWN",
+    "DPAD_RIGHT",
+    "sleep 10"
+   ]
+  },
+  {
+   "name": "timer-finished-switched",
+   "keys": [
+    "sh:if [ \"$(settings get secure ui_night_mode)\" = 2 ]; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 3",
+    "show:dumpsys window | grep mCurrentFocus"
+   ]
+  },
+  {
+   "name": "settings",
+   "keys": [
+    "sh:if [ \"$(settings get secure ui_night_mode)\" = 2 ]; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 3",
+    "DPAD_RIGHT",
+    "sleep 2",
+    "sh:am start -W -f 0x10008000 -n com.shomer.clock/org.fossify.clock.activities.SettingsActivity",
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "settings-2",
+   "keys": [
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN"
+   ]
+  },
+  {
+   "name": "settings-3",
+   "keys": [
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN"
+   ]
+  },
+  {
+   "name": "settings-4",
+   "keys": [
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN"
+   ]
+  },
+  {
+   "name": "widget-digital",
+   "start": "am start -W -f 0x10008000 -n com.shomer.clock/org.fossify.clock.activities.WidgetDigitalConfigureActivity --ei appWidgetId 77 --ez is_customizing_colors true",
+   "keys": [
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "widget-digital-2",
+   "keys": [
+    "DPAD_DOWN",
+    "DPAD_DOWN",
+    "DPAD_DOWN"
+   ]
+  },
+  {
+   "name": "widget-analogue",
+   "start": "am start -W -f 0x10008000 -n com.shomer.clock/org.fossify.clock.activities.WidgetAnalogueConfigureActivity --ei appWidgetId 78 --ez is_customizing_colors true",
+   "keys": [
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "theme",
+   "start": "am start -W -f 0x10008000 -n com.shomer.clock/org.fossify.commons.activities.CustomizationActivity",
+   "keys": [
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "theme-list",
+   "keys": [
+    "DPAD_CENTER",
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "snooze-picker",
+   "start": "am start -W -f 0x10008000 -n com.shomer.clock/org.fossify.clock.activities.SnoozeReminderActivity --ei alarm_id 1",
+   "keys": [
+    "sleep 1"
+   ]
+  },
+  {
+   "name": "ringing",
+   "start": "am start -W -f 0x10008000 -n com.shomer.clock/org.fossify.clock.activities.MainActivity",
+   "keys": [
+    "sleep 2",
+    "sh:date 12$(if [ \"$(settings get secure ui_night_mode)\" = 2 ]; then echo 29; else echo 28; fi)06592026.48",
+    "sleep 3",
+    "HOME",
+    "sleep 14",
+    "show:dumpsys activity services com.shomer.clock | grep ServiceRecord",
+    "show:date"
+   ],
+   "other": true
+  },
+  {
+   "name": "ringing-screen",
+   "start": "am start -W -n com.shomer.clock/org.fossify.clock.activities.AlarmActivity --ei alarm_id 1",
+   "keys": [
+    "sleep 2"
+   ]
+  },
+  {
+   "name": "ringing-switched",
+   "keys": [
+    "sh:if [ \"$(settings get secure ui_night_mode)\" = 2 ]; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 3",
+    "show:dumpsys activity services com.shomer.clock | grep ServiceRecord"
+   ]
+  },
+  {
+   "name": "ringing-off",
+   "keys": [
+    "sh:if [ \"$(settings get secure ui_night_mode)\" = 2 ]; then cmd uimode night no; else cmd uimode night yes; fi",
+    "sleep 3",
+    "DPAD_RIGHT",
+    "sleep 2",
+    "show:dumpsys activity services com.shomer.clock | grep ServiceRecord"
+   ],
+   "other": true
+  }
+ ]
+}

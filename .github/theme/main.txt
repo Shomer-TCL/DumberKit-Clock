@@ -1,0 +1,1 @@
+am start -W -f 0x10008000 -n com.shomer.clock/org.fossify.clock.activities.MainActivity

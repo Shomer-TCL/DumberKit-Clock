@@ -1,5 +1,7 @@
 package org.fossify.clock.activities
 
+import org.fossify.clock.helpers.recolorPickers
+import org.fossify.clock.theme.ShomerRecolored
 import org.fossify.commons.extensions.beInvisible
 import android.annotation.SuppressLint
 import android.content.Intent
@@ -80,7 +82,7 @@ import java.util.Locale
 
 private const val HOME_STATUS_INTERVAL_MS = 1000L
 
-class MainActivity : SimpleActivity() {
+class MainActivity : SimpleActivity(), ShomerRecolored {
     override val dpadRows = true
     private var showingHome = true
     private val homeDigitPress = OkPress()
@@ -157,6 +159,26 @@ class MainActivity : SimpleActivity() {
 
     override fun onResume() {
         super.onResume()
+        updateColors()
+        if (config.preventPhoneFromSleeping) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+
+        checkShortcuts()
+        homeResumed = true
+        updateAlarmStatus()
+        homeHandler.post(homeStatusUpdater)
+    }
+
+    /** The phone went from light to dark or back: nothing running, typed or listed is started anew. */
+    override fun onShomerLookChanged() {
+        updateColors()
+        storeStateVariables()
+        getViewPagerAdapter()?.onShomerLookChanged()
+        recolorPickers()
+    }
+
+    private fun updateColors() {
         setupTopAppBar(binding.mainAppbar)
         dpadCompactTopBar(binding.mainAppbar, null)
         val configTextColor = getProperTextColor()
@@ -178,16 +200,8 @@ class MainActivity : SimpleActivity() {
                 ?.applyColorFilter(getProperPrimaryColor())
         }
 
-        if (config.preventPhoneFromSleeping) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-
         setupTabColors()
-        checkShortcuts()
         updateHomeColors()
-        homeResumed = true
-        updateAlarmStatus()
-        homeHandler.post(homeStatusUpdater)
     }
 
     @SuppressLint("NewApi")

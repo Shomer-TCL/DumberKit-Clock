@@ -1,9 +1,10 @@
 package org.fossify.clock.dialogs
 
+import org.fossify.clock.helpers.dpadCancelRed
+import org.fossify.clock.helpers.dpadSaveGreen
 import android.view.KeyEvent
 import android.view.View
 import androidx.appcompat.app.AlertDialog
-import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import org.fossify.clock.R
 import org.fossify.clock.activities.SimpleActivity
@@ -98,8 +99,8 @@ class AddTimeZonesDialog(val activity: SimpleActivity, private val callback: () 
 
     private fun setupSideActions() {
         binding.apply {
-            selectTimeZonesSave.applyColorFilter(ContextCompat.getColor(activity, R.color.dpad_save_green))
-            selectTimeZonesCancel.applyColorFilter(ContextCompat.getColor(activity, R.color.dpad_cancel_red))
+            selectTimeZonesSave.applyColorFilter(activity.dpadSaveGreen())
+            selectTimeZonesCancel.applyColorFilter(activity.dpadCancelRed())
             listOf(selectTimeZonesSave, selectTimeZonesCancel).forEach { it.applyDpadFocusHighlight() }
 
             selectTimeZonesSave.setOnClickListener {

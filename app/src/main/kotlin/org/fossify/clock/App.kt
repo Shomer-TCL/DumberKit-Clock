@@ -1,6 +1,8 @@
 package org.fossify.clock
 
-import org.fossify.clock.helpers.keepIconColorWithThemes
+import org.fossify.clock.helpers.dpadCancelRed
+import org.fossify.clock.helpers.dpadSaveGreen
+import org.fossify.clock.theme.ShomerTheme
 import android.app.KeyguardManager
 import android.os.PowerManager
 import android.provider.Settings
@@ -84,6 +86,7 @@ class App : FossifyApp(), LifecycleObserver {
         migrateRenamedIconAliases()
         useSystemThemeByDefault()
         dropOldDefaultColors()
+        ShomerTheme.install(this)
         // Commons calls any build without one of its unused images (removed by the release shrinker) a "fake version"
         // and sends people to its website; this app is built from its own source on purpose
         baseConfig.appSideloadingStatus = SIDELOADING_FALSE
@@ -104,10 +107,6 @@ class App : FossifyApp(), LifecycleObserver {
             }
 
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
-                // runs inside the screen's own onCreate, before it sets up its themes
-                if (activity is CustomizationActivity) {
-                    activity.keepIconColorWithThemes()
-                }
             }
 
             override fun onActivityStarted(activity: Activity) {
@@ -156,14 +155,14 @@ class App : FossifyApp(), LifecycleObserver {
             holder.viewTreeObserver.addOnPreDrawListener {
                 val color = themeLabel?.currentTextColor
                 if (color != null) {
-                    labels.filter { it.currentTextColor != color }.forEach { it.setTextColor(color) }
+                    labels.filter { (it.parent as? View)?.isFocused != true && it.currentTextColor != color }.forEach { it.setTextColor(color) }
                 }
                 true
             }
         }
 
-        holder.findViewById<ImageView>(R.id.dpad_save_row_icon)?.applyColorFilter(ContextCompat.getColor(activity, R.color.dpad_save_green))
-        holder.findViewById<ImageView>(R.id.dpad_cancel_row_icon)?.applyColorFilter(ContextCompat.getColor(activity, R.color.dpad_cancel_red))
+        holder.findViewById<ImageView>(R.id.dpad_save_row_icon)?.applyColorFilter(activity.dpadSaveGreen())
+        holder.findViewById<ImageView>(R.id.dpad_cancel_row_icon)?.applyColorFilter(activity.dpadCancelRed())
     }
 
     private fun prepareForKeys(activity: Activity) {

@@ -1,5 +1,6 @@
 package org.fossify.clock.adapters
 
+import org.fossify.clock.helpers.dpadOffAlpha
 import android.annotation.SuppressLint
 import android.view.KeyEvent
 import org.fossify.clock.dpad.OkPress
@@ -40,8 +41,6 @@ import org.fossify.commons.interfaces.ItemTouchHelperContract
 import org.fossify.commons.interfaces.StartReorderDragListener
 import org.fossify.commons.views.MyRecyclerView
 import org.greenrobot.eventbus.EventBus
-
-private const val DISABLED_ALARM_ALPHA = 0.45f
 
 class AlarmsAdapter(
     activity: SimpleActivity,
@@ -174,7 +173,7 @@ class AlarmsAdapter(
                 DpadSwitchDrawable(
                     isOn = enabled,
                     onColor = properPrimaryColor,
-                    offColor = textColor.adjustAlpha(DISABLED_ALARM_ALPHA),
+                    offColor = textColor.adjustAlpha(activity.dpadOffAlpha()),
                     knobColor = if (enabled) properPrimaryColor.getContrastColor() else backgroundColor,
                     density = density
                 )
@@ -182,7 +181,7 @@ class AlarmsAdapter(
             contentDescription = activity.getString(if (enabled) R.string.dpad_turn_off else R.string.dpad_turn_on)
         }
 
-        val alpha = if (enabled) 1f else DISABLED_ALARM_ALPHA
+        val alpha = if (enabled) 1f else activity.dpadOffAlpha()
         listOf(binding.alarmTime, binding.alarmDays, binding.alarmLabel).forEach { it.alpha = alpha }
     }
 

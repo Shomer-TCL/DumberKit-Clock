@@ -1,5 +1,7 @@
 package org.fossify.clock.views
 
+import org.fossify.clock.helpers.dpadCancelRed
+import org.fossify.clock.helpers.dpadSaveGreen
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -10,7 +12,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.core.content.ContextCompat
 import android.widget.ImageView
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.getProperPrimaryColor
@@ -99,8 +100,8 @@ class DpadColorPickerScrollView @JvmOverloads constructor(context: Context, attr
 
     private fun setupRows() {
         val textColor = context.getProperTextColor()
-        findViewById<ImageView>(R.id.dpad_save_row_icon).applyColorFilter(ContextCompat.getColor(context, R.color.dpad_save_green))
-        findViewById<ImageView>(R.id.dpad_cancel_row_icon).applyColorFilter(ContextCompat.getColor(context, R.color.dpad_cancel_red))
+        findViewById<ImageView>(R.id.dpad_save_row_icon).applyColorFilter(context.dpadSaveGreen())
+        findViewById<ImageView>(R.id.dpad_cancel_row_icon).applyColorFilter(context.dpadCancelRed())
         findViewById<TextView>(R.id.dpad_save_row_label).setTextColor(textColor)
         findViewById<TextView>(R.id.dpad_cancel_row_label).setTextColor(textColor)
         listOf(cancelRow, saveRow).forEach { it.applyDpadFocusHighlight() }

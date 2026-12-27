@@ -41,6 +41,10 @@ class ViewPagerAdapter(fm: FragmentManager) : FragmentStatePagerAdapter(fm) {
 
     fun getScreen(position: Int) = fragments[position] as? DpadScreen
 
+    fun onShomerLookChanged() {
+        fragments.values.filter { it.view != null }.forEach { (it as? DpadScreen)?.onShomerLookChanged() }
+    }
+
     private fun getFragment(position: Int): Fragment = when (position) {
         TAB_CLOCK_INDEX -> ClockFragment()
         TAB_ALARM_INDEX -> AlarmFragment()

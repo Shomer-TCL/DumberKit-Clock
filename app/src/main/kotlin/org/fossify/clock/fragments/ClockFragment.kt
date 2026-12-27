@@ -60,7 +60,16 @@ class ClockFragment : Fragment(), DpadScreen {
     override fun onResume() {
         super.onResume()
         setupDateTime()
+        colorDate()
+    }
 
+    override fun onShomerLookChanged() {
+        setupViews()
+        colorDate()
+        binding.clockAlarm.colorCompoundDrawable(requireContext().getProperTextColor())
+    }
+
+    private fun colorDate() {
         val safeContext = context ?: return
         binding.clockDate.setTextColor(safeContext.getProperTextColor())
         binding.clockTimeZone.setTextColor(safeContext.getProperTextColor())

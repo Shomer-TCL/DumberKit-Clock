@@ -15,9 +15,9 @@ import org.fossify.commons.extensions.getProperTextColor
 
 class SelectTimeZonesAdapter(val activity: SimpleActivity, val timeZones: ArrayList<MyTimeZone>) : RecyclerView.Adapter<SelectTimeZonesAdapter.ViewHolder>() {
     private val config = activity.config
-    private val textColor = activity.getProperTextColor()
-    private val backgroundColor = activity.getProperBackgroundColor()
-    private val primaryColor = activity.getProperPrimaryColor()
+    private val textColor get() = activity.getProperTextColor()
+    private val backgroundColor get() = activity.getProperBackgroundColor()
+    private val primaryColor get() = activity.getProperPrimaryColor()
     var selectedKeys = HashSet<Int>()
 
     init {
