@@ -13,6 +13,7 @@ import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.updateWidgets
 import org.fossify.commons.dialogs.ColorPickerDialog
 import org.fossify.commons.dialogs.FeatureLockedDialog
+import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.getContrastColor
@@ -53,6 +54,7 @@ class WidgetAnalogueConfigureActivity : SimpleActivity() {
         }
 
         setContentView(binding.root)
+        window.decorView.setBackgroundColor(getProperBackgroundColor())
         // keypad phones: the color circles and the rest get a clear focus frame
         listOf(binding.configAnalogueBgColor).forEach { it.applyDpadRoundFocusHighlight() }
         listOf(binding.configAnalogueBgSeekbar, binding.configAnalogueSave).forEach { it.applyDpadFocusHighlight() }

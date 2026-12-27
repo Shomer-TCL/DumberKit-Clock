@@ -17,6 +17,7 @@ import org.fossify.clock.helpers.FORMAT_24H
 import org.fossify.clock.helpers.SIMPLE_PHONE
 import org.fossify.commons.dialogs.ColorPickerDialog
 import org.fossify.commons.dialogs.FeatureLockedDialog
+import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.getContrastColor
@@ -57,6 +58,7 @@ class WidgetDigitalConfigureActivity : SimpleActivity() {
         }
 
         setContentView(binding.root)
+        window.decorView.setBackgroundColor(getProperBackgroundColor())
         // keypad phones: the color circles and the rest get a clear focus frame
         listOf(binding.configDigitalBgColor, binding.configDigitalTextColor).forEach { it.applyDpadRoundFocusHighlight() }
         listOf(binding.configDigitalBgSeekbar, binding.configDigitalSave).forEach { it.applyDpadFocusHighlight() }
