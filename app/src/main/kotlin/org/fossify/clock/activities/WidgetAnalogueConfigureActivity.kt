@@ -11,6 +11,7 @@ import android.widget.SeekBar
 import org.fossify.clock.databinding.WidgetConfigAnalogueBinding
 import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.updateWidgets
+import org.fossify.clock.theme.shomerLook
 import org.fossify.commons.dialogs.ColorPickerDialog
 import org.fossify.commons.dialogs.FeatureLockedDialog
 import org.fossify.commons.extensions.getProperBackgroundColor
@@ -55,6 +56,7 @@ class WidgetAnalogueConfigureActivity : SimpleActivity() {
 
         setContentView(binding.root)
         window.decorView.setBackgroundColor(getProperBackgroundColor())
+        shomerLook().let { if (it.light) binding.configAnalogueSeekbarHolder.background?.mutate()?.applyColorFilter(it.card) }
         // keypad phones: the color circles and the rest get a clear focus frame
         listOf(binding.configAnalogueBgColor).forEach { it.applyDpadRoundFocusHighlight() }
         listOf(binding.configAnalogueBgSeekbar, binding.configAnalogueSave).forEach { it.applyDpadFocusHighlight() }

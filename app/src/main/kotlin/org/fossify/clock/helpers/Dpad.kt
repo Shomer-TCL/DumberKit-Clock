@@ -36,7 +36,7 @@ fun Context.dpadSaveGreen() = ContextCompat.getColor(this, if (isDpadDarkTheme()
 fun Context.dpadCancelRed() = ContextCompat.getColor(this, if (isDpadDarkTheme()) R.color.dpad_cancel_red else R.color.dpad_cancel_red_on_light)
 
 /** What is switched off is dimmed; on the light page less, or it couldn't be read. */
-fun Context.dpadOffAlpha() = if (shomerLook().light) 0.7f else 0.45f
+fun Context.dpadOffAlpha() = if (shomerLook().light) 0.75f else 0.45f
 
 fun View.applyDpadFocusHighlight() {
     foreground = context.dpadFocusForeground()
