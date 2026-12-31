@@ -39,6 +39,9 @@ import org.fossify.clock.helpers.applyDpadFocusHighlight
 import org.fossify.clock.helpers.applyTouchInputSetting
 import org.fossify.clock.helpers.assessAlarmReadiness
 import org.fossify.clock.helpers.dpadCompactTopBar
+import org.fossify.clock.helpers.applyClockCard
+import org.fossify.clock.theme.shomerLook
+import org.fossify.clock.theme.ShomerRecolored
 import org.fossify.clock.helpers.snoozeMinutesFromPicker
 import org.fossify.clock.models.AlarmTimerBackup
 import org.fossify.clock.models.AlarmEvent
@@ -71,7 +74,7 @@ import java.time.DayOfWeek
 import java.util.Locale
 import kotlin.system.exitProcess
 
-class SettingsActivity : SimpleActivity() {
+class SettingsActivity : SimpleActivity(), ShomerRecolored {
     override val dpadRows = true
 
     private val binding: ActivitySettingsBinding by viewBinding(ActivitySettingsBinding::inflate)
@@ -98,7 +101,9 @@ class SettingsActivity : SimpleActivity() {
 
         // a margin, not padding: Android's scroll views ignore their padding when they scroll to the focused row, the
         // last rows ended up under the navigation bar
-        setupEdgeToEdge(moveBottomSystem = listOf(binding.settingsNestedScrollview))
+        setupEdgeToEdge(moveBottomSystem = listOf(binding.settingsBody))
+        binding.settingsSoftBack.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
+        binding.settingsSoftSelect.setOnClickListener { currentFocus?.performClick() }
         setupMaterialScrollListener(binding.settingsNestedScrollview, binding.settingsAppbar)
     }
 
@@ -138,12 +143,25 @@ class SettingsActivity : SimpleActivity() {
         }
 
         setupDpadNavigation()
+        colorFooter()
+    }
+
+    override fun onShomerLookChanged() {
+        colorFooter()
+        setupDpadNavigation()
+    }
+
+    private fun colorFooter() {
+        val look = shomerLook()
+        binding.settingsSoftkeys.setBackgroundColor(look.bar)
+        binding.settingsSoftSelect.setTextColor(look.barText)
+        binding.settingsSoftBack.setTextColor(look.barText)
+        binding.settingsToolbar.setTitleTextColor(look.barText)
+        binding.settingsToolbar.setBackgroundColor(look.bar)
     }
 
     /** Keypad phones: clear focus highlight on every row, the first one focused on open. */
     private fun setupDpadNavigation() {
-        // the app always opens on the home list, there is no default tab anymore
-        binding.settingsDefaultTabHolder.beGone()
 
         val items = ArrayList<View>()
         fun collect(view: View) {
@@ -160,6 +178,7 @@ class SettingsActivity : SimpleActivity() {
         collect(binding.settingsHolder)
         items.forEach {
             it.isFocusable = true
+            it.applyClockCard()
             it.applyDpadFocusHighlight()
         }
 
@@ -295,8 +314,8 @@ class SettingsActivity : SimpleActivity() {
                 RadioItem(TAB_LAST_USED, getString(org.fossify.commons.R.string.last_used_tab))
             )
 
-            RadioGroupDialog(this@SettingsActivity, items, config.defaultTab) {
-                config.defaultTab = it as Int
+            RadioGroupDialog(this@SettingsActivity, items, config.startClockTab) {
+                config.startClockTab = it as Int
                 binding.settingsDefaultTab.text = getDefaultTabText()
             }
         }
@@ -312,7 +331,7 @@ class SettingsActivity : SimpleActivity() {
     }
 
     private fun getDefaultTabText() = getString(
-        when (config.defaultTab) {
+        when (config.startClockTab) {
             TAB_CLOCK -> R.string.clock
             TAB_ALARM -> org.fossify.commons.R.string.alarm
             TAB_STOPWATCH -> R.string.stopwatch

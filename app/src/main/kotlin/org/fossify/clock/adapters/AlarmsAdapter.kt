@@ -19,6 +19,7 @@ import org.fossify.clock.extensions.dbHelper
 import org.fossify.clock.extensions.getFormattedTime
 import org.fossify.clock.extensions.updateWidgets
 import org.fossify.clock.helpers.applyDpadFocusHighlight
+import org.fossify.clock.helpers.applyClockCard
 import org.fossify.clock.helpers.dpadPopupMenu
 import org.fossify.clock.interfaces.ToggleAlarmInterface
 import org.fossify.clock.models.Alarm
@@ -254,6 +255,7 @@ class AlarmsAdapter(
             alarmSwitch.setColors(textColor, properPrimaryColor, backgroundColor)
             // the whole row is focused: OK or left/right switch the alarm, the badge shows its state
             showAlarmState(this, alarm.isEnabled)
+            alarmHolder.applyClockCard()
             alarmHolder.applyDpadFocusHighlight()
             alarmHolder.setOnKeyListener { _, keyCode, event ->
                 val enable = when (keyCode) {

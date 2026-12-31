@@ -11,6 +11,7 @@ import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.getFormattedDate
 import org.fossify.clock.extensions.getFormattedTime
 import org.fossify.clock.helpers.applyDpadFocusHighlight
+import org.fossify.clock.helpers.applyClockCard
 import org.fossify.clock.helpers.WorldClockDisplaySnapshot
 import org.fossify.clock.models.MyTimeZone
 import org.fossify.commons.adapters.MyRecyclerViewAdapter
@@ -139,6 +140,7 @@ class TimeZonesAdapter(activity: SimpleActivity, var timeZones: ArrayList<MyTime
     private fun setupView(view: View, timeZone: MyTimeZone) {
         ItemTimeZoneBinding.bind(view).apply {
             timeZoneFrame.isSelected = selectedKeys.contains(timeZone.id)
+            timeZoneFrame.applyClockCard()
             timeZoneFrame.applyDpadFocusHighlight()
             timeZoneTitle.text = timeZone.title
             timeZoneTitle.setTextColor(textColor)

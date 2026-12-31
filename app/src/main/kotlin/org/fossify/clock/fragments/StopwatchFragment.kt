@@ -30,6 +30,8 @@ import org.fossify.clock.helpers.STOPWATCH_LIVE_LAP_ID
 import org.fossify.clock.helpers.Stopwatch
 import org.fossify.clock.models.Lap
 import org.fossify.commons.dialogs.PermissionRequiredDialog
+import org.fossify.clock.helpers.dpadPopupTheme
+import org.fossify.clock.helpers.completedLapSummary
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beGone
 import org.fossify.commons.extensions.beInvisibleIf
@@ -236,11 +238,28 @@ class StopwatchFragment : Fragment(), DpadScreen {
             items += R.string.dpad_reset to ::resetStopwatch
         }
         if (Stopwatch.laps.isNotEmpty()) {
+            items += R.string.dpad_clock_lap_summary to ::showLapSummary
             items += R.string.dpad_sort_by_lap to { changeSorting(SORT_BY_LAP) }
             items += R.string.dpad_sort_by_lap_time to { changeSorting(SORT_BY_LAP_TIME) }
             items += R.string.dpad_sort_by_total_time to { changeSorting(SORT_BY_TOTAL_TIME) }
         }
         return items
+    }
+
+    private fun showLapSummary() {
+        val owner = activity as? MainActivity ?: return
+        val summary = completedLapSummary(Stopwatch.laps.map { it.lapTime }) ?: return
+        val message = getString(
+            R.string.dpad_clock_lap_summary_body,
+            summary.count,
+            summary.best.formatStopwatchTime(true),
+            summary.average.formatStopwatchTime(true)
+        )
+        androidx.appcompat.app.AlertDialog.Builder(owner, owner.dpadPopupTheme())
+            .setTitle(R.string.dpad_clock_lap_summary)
+            .setMessage(message)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
     private fun addLap() {

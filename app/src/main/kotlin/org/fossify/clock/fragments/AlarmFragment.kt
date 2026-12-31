@@ -4,6 +4,7 @@ import androidx.recyclerview.widget.RecyclerView
 import org.fossify.clock.helpers.focusedAdapterPosition
 import org.fossify.clock.helpers.focusItem
 import org.fossify.clock.helpers.applyDpadFocusHighlight
+import org.fossify.clock.helpers.applyClockCard
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.clock.R
 import org.fossify.clock.interfaces.DpadScreen
@@ -99,6 +100,7 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
             alarmFragment.isFocusable = false
             alarmsAdd.dpadAddRowLabel.setText(R.string.add_alarm)
             alarmsAdd.dpadAddRowIcon.applyColorFilter(requireContext().getProperTextColor())
+            alarmsAdd.root.applyClockCard()
             alarmsAdd.root.applyDpadFocusHighlight()
             alarmsAdd.root.setOnClickListener { addAlarm() }
         }

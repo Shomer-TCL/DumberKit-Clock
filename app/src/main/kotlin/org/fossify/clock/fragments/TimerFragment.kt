@@ -2,6 +2,9 @@ package org.fossify.clock.fragments
 
 import org.fossify.clock.helpers.focusItem
 import org.fossify.clock.helpers.applyDpadFocusHighlight
+import org.fossify.clock.helpers.applyClockCard
+import org.fossify.clock.helpers.clockTimerPresetMinutes
+import org.fossify.clock.helpers.clockTimerPresetSeconds
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.clock.R
 import org.fossify.clock.interfaces.DpadScreen
@@ -25,6 +28,8 @@ import org.fossify.clock.helpers.SORT_BY_TIMER_DURATION
 import org.fossify.clock.models.Timer
 import org.fossify.clock.models.TimerEvent
 import org.fossify.commons.extensions.beVisibleIf
+import org.fossify.commons.dialogs.RadioGroupDialog
+import org.fossify.commons.models.RadioItem
 import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.hideKeyboard
@@ -70,12 +75,27 @@ class TimerFragment : Fragment(), DpadScreen {
     }
 
     /** Only sorting: timers are added with the "+" row, OK on a timer shows its own actions. */
-    override fun getDpadMenuItems() = listOf<Pair<Int, () -> Unit>>(R.string.dpad_sort to ::showSortingDialog)
+    override fun getDpadMenuItems() = listOf<Pair<Int, () -> Unit>>(R.string.new_timer to ::addTimer, R.string.dpad_clock_timer_presets to ::showTimerPresets, R.string.dpad_sort to ::showSortingDialog)
 
     fun addTimer() {
         activity?.run {
             hideKeyboard()
             openEditTimer(createNewTimer())
+        }
+    }
+
+    private fun showTimerPresets() {
+        val owner = activity as? SimpleActivity ?: return
+        val screen = view ?: return
+        val items = arrayListOf<RadioItem>()
+        for (minutes in clockTimerPresetMinutes) {
+            items.add(RadioItem(minutes, getString(R.string.dpad_clock_timer_minutes, minutes)))
+        }
+        RadioGroupDialog(owner, items, 5) {
+            val minutes = it as? Int ?: return@RadioGroupDialog
+            val presetSeconds = clockTimerPresetSeconds(minutes) ?: return@RadioGroupDialog
+            if (activity !== owner || view !== screen) return@RadioGroupDialog
+            openEditTimer(owner.createNewTimer().apply { seconds = presetSeconds })
         }
     }
 
@@ -89,6 +109,7 @@ class TimerFragment : Fragment(), DpadScreen {
             // the scroll view would take the focus itself, only the timers and the "+" row should
             timerFragment.isFocusable = false
             timersAdd.dpadAddRowLabel.setText(R.string.new_timer)
+            timersAdd.root.applyClockCard()
             timersAdd.root.applyDpadFocusHighlight()
             timersAdd.root.setOnClickListener { addTimer() }
         }
@@ -137,6 +158,7 @@ class TimerFragment : Fragment(), DpadScreen {
     private fun updateColors() {
         requireContext().updateTextColors(binding.root)
         binding.timersAdd.dpadAddRowIcon.applyColorFilter(requireContext().getProperTextColor())
+        binding.timersAdd.root.applyClockCard()
         initOrUpdateAdapter()
     }
 

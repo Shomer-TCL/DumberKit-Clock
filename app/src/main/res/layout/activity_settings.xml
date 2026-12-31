@@ -21,13 +21,19 @@
 
     </org.fossify.commons.views.MyAppBarLayout>
 
+    <LinearLayout
+        android:id="@+id/settings_body"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior">
     <androidx.core.widget.NestedScrollView
         android:id="@+id/settings_nested_scrollview"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:fillViewport="true"
-        android:scrollbars="none"
-        app:layout_behavior="@string/appbar_scrolling_view_behavior">
+        android:scrollbars="none">
 
         <LinearLayout
             android:id="@+id/settings_holder"
@@ -428,4 +434,14 @@
 
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
+        <LinearLayout
+            android:id="@+id/settings_softkeys"
+            android:layout_width="match_parent"
+            android:layout_height="32dp"
+            android:orientation="horizontal">
+            <TextView style="@style/ClockSoftkey" android:clickable="false" />
+            <TextView android:id="@+id/settings_soft_select" style="@style/ClockSoftkey" android:text="@string/dpad_clock_select" />
+            <TextView android:id="@+id/settings_soft_back" style="@style/ClockSoftkey" android:text="@string/dpad_clock_back" />
+        </LinearLayout>
+    </LinearLayout>
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

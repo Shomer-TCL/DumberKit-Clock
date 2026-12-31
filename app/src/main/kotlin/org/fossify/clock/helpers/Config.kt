@@ -18,6 +18,12 @@ class Config(context: Context) : BaseConfig(context) {
         fun newInstance(context: Context) = Config(context)
     }
 
+    // The previous release had a home menu and hid its default-tab preference.
+    // Initialize this new setting to Clock without reviving an obsolete hidden preference.
+    var startClockTab: Int
+        get() = prefs.getInt("shomer_start_clock_tab", TAB_CLOCK)
+        set(value) = prefs.edit { putInt("shomer_start_clock_tab", value) }
+
     var dpadPermissionsAsked: Boolean
         get() = prefs.getBoolean(DPAD_PERMISSIONS_ASKED, false)
         set(dpadPermissionsAsked) = prefs.edit { putBoolean(DPAD_PERMISSIONS_ASKED, dpadPermissionsAsked) }

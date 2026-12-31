@@ -19,6 +19,7 @@ import org.fossify.clock.extensions.getFormattedDuration
 import org.fossify.clock.extensions.hideTimerNotification
 import org.fossify.clock.extensions.secondsToMillis
 import org.fossify.clock.helpers.applyDpadFocusHighlight
+import org.fossify.clock.helpers.applyClockCard
 import org.fossify.clock.helpers.dpadPopupMenu
 import org.fossify.clock.models.Timer
 import org.fossify.clock.views.DpadSwitchDrawable
@@ -207,6 +208,7 @@ class TimerAdapter(
         ItemTimerBinding.bind(view).apply {
             val isSelected = selectedKeys.contains(timer.id)
             timerFrame.isSelected = isSelected
+            timerFrame.applyClockCard()
             timerFrame.applyDpadFocusHighlight()
             // like an alarm: right starts the timer, left stops it (pauses it, or silences and resets a finished one)
             timerFrame.setOnKeyListener { _, keyCode, event ->

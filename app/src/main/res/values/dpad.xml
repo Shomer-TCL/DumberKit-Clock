@@ -5,12 +5,12 @@
     <item name="dpad_softkey_bar" type="id" />
     <item name="dpad_press_binding" type="id" />
     <!-- Compact sizes for the TCL Flip 2 (240x320) -->
-    <dimen name="dpad_toolbar_height">28dp</dimen>
+    <dimen name="dpad_toolbar_height">32dp</dimen>
     <dimen name="dpad_title_text_size">15sp</dimen>
     <!-- home list -->
-    <dimen name="dpad_home_row_height">42dp</dimen>
-    <dimen name="dpad_home_icon_size">26dp</dimen>
-    <dimen name="dpad_home_text_size">18sp</dimen>
+    <dimen name="dpad_home_row_height">44dp</dimen>
+    <dimen name="dpad_home_icon_size">22dp</dimen>
+    <dimen name="dpad_home_text_size">15sp</dimen>
     <dimen name="dpad_home_status_text_size">15sp</dimen>
     <!-- the selected value in the time / duration columns -->
     <dimen name="dpad_picker_text_size">30sp</dimen>
@@ -21,20 +21,20 @@
     <dimen name="dpad_side_action_size">56dp</dimen>
     <dimen name="dpad_side_action_padding">10dp</dimen>
     <dimen name="dpad_laps_scroll_step">48dp</dimen>
-    <dimen name="dpad_settings_row_height">42dp</dimen>
-    <dimen name="dpad_settings_row_padding">10dp</dimen>
-    <dimen name="dpad_settings_section_padding">14dp</dimen>
+    <dimen name="dpad_settings_row_height">44dp</dimen>
+    <dimen name="dpad_settings_row_padding">6dp</dimen>
+    <dimen name="dpad_settings_section_padding">8dp</dimen>
     <dimen name="dpad_colorpicker_size">150dp</dimen>
     <dimen name="dpad_colorpicker_size_with_padding">160dp</dimen>
     <dimen name="dpad_detail_row_height">44dp</dimen>
     <dimen name="dpad_detail_icon_size">24dp</dimen>
     <dimen name="dpad_detail_text_size">16sp</dimen>
     <dimen name="dpad_quick_start_width">140dp</dimen>
-    <dimen name="dpad_alarm_state_width">64dp</dimen>
-    <dimen name="dpad_alarm_state_height">34dp</dimen>
+    <dimen name="dpad_alarm_state_width">54dp</dimen>
+    <dimen name="dpad_alarm_state_height">30dp</dimen>
     <dimen name="dpad_alarm_state_padding">0dp</dimen>
     <!-- the time in the alarm list (the editor keeps the big one) -->
-    <dimen name="dpad_alarm_item_time_size">40sp</dimen>
+    <dimen name="dpad_alarm_item_time_size">26sp</dimen>
     <dimen name="dpad_stopwatch_hint_size">22dp</dimen>
     <!-- ringing alarm screen -->
     <dimen name="dpad_ringing_time_size">44sp</dimen>

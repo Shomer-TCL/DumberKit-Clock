@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dpad_clock_options">Options</string>
+    <string name="dpad_clock_select">Select</string>
+    <string name="dpad_clock_back">Back</string>
+    <string name="dpad_clock_next_tab">Next tab</string>
+    <string name="dpad_clock_start_pause">Start/Pause</string>
+    <string name="dpad_clock_no_upcoming_alarm">No upcoming alarm</string>
+    <string name="dpad_clock_timer_presets">Timer presets</string>
+    <string name="dpad_clock_timer_minutes">%1$d min</string>
+    <string name="dpad_clock_lap_summary">Lap summary</string>
+    <string name="dpad_clock_lap_summary_body">Completed laps: %1$d\nBest: %2$s\nAverage: %3$s</string>
+    <style name="ClockTabLabel">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">28dp</item>
+        <item name="android:layout_marginHorizontal">1dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">8sp</item>
+        <item name="android:autoSizeMaxTextSize">12sp</item>
+        <item name="android:autoSizeStepGranularity">1sp</item>
+    </style>
+    <style name="ClockSoftkey">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:gravity">center</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">false</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:maxLines">1</item>
+    </style>
+</resources>

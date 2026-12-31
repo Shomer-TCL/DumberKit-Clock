@@ -4,6 +4,7 @@ import org.fossify.clock.helpers.dpadPopupMenu
 import org.fossify.clock.helpers.focusItem
 import org.fossify.clock.helpers.focusedAdapterPosition
 import org.fossify.clock.helpers.applyDpadFocusHighlight
+import org.fossify.clock.helpers.applyClockCard
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.clock.R
 import org.fossify.clock.interfaces.DpadScreen
@@ -88,6 +89,14 @@ class ClockFragment : Fragment(), DpadScreen {
         super.onDestroyView()
     }
 
+    override fun focusFirst(): Boolean {
+        if (view == null || !binding.root.isShown) return false
+        if (!binding.timeZonesList.focusItem(0) { view === binding.root && binding.root.isShown }) {
+            binding.timeZonesAdd.root.requestFocusFromTouch()
+        }
+        return true
+    }
+
     override fun cancelDpadPress() = zoneFocus.cancel()
 
     override fun onDpadKey(event: KeyEvent): Boolean {
@@ -110,6 +119,7 @@ class ClockFragment : Fragment(), DpadScreen {
             clockFragment.isFocusable = false
             timeZonesAdd.dpadAddRowLabel.setText(R.string.dpad_add_time_zone)
             timeZonesAdd.dpadAddRowIcon.applyColorFilter(safeContext.getProperTextColor())
+            timeZonesAdd.root.applyClockCard()
             timeZonesAdd.root.applyDpadFocusHighlight()
             timeZonesAdd.root.setOnClickListener { addTimeZone() }
             clockTime.setTextColor(safeContext.getProperTextColor())
@@ -147,8 +157,8 @@ class ClockFragment : Fragment(), DpadScreen {
                 return@getClosestEnabledAlarmString
             }
             screen.apply {
-                clockAlarm.beVisibleIf(nextAlarm.isNotEmpty())
-                clockAlarm.text = nextAlarm
+                clockAlarm.beVisibleIf(true)
+                clockAlarm.text = nextAlarm.ifEmpty { getString(R.string.dpad_clock_no_upcoming_alarm) }
                 clockAlarm.colorCompoundDrawable(safeContext.getProperTextColor())
             }
         }
