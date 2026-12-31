@@ -38,6 +38,14 @@ fun Context.dpadCancelRed() = ContextCompat.getColor(this, if (isDpadDarkTheme()
 /** What is switched off is dimmed; on the light page less, or it couldn't be read. */
 fun Context.dpadOffAlpha() = if (shomerLook().light) 0.75f else 0.45f
 
+private data class ClockPressBinding(val id: Int?)
+
+/** Preserve press ownership through harmless rebinds of the same logical row. */
+internal fun View.bindClockPressIdentity(id: Int?) {
+    val old = getTag(R.id.dpad_press_binding) as? ClockPressBinding
+    if (old == null || old.id != id) setTag(R.id.dpad_press_binding, ClockPressBinding(id))
+}
+
 fun View.applyDpadFocusHighlight() {
     foreground = context.dpadFocusForeground()
     setTag(R.id.dpad_focus_prepared, true)

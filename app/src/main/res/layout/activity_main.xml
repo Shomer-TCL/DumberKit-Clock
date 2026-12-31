@@ -59,9 +59,9 @@
                 style="@style/ClockSoftkey"
                 android:text="@string/dpad_clock_select" />
             <TextView
-                android:id="@+id/soft_next"
+                android:id="@+id/soft_context"
                 style="@style/ClockSoftkey"
-                android:text="@string/dpad_clock_next_tab" />
+                android:text="@string/dpad_clock_add" />
         </LinearLayout>
     </LinearLayout>
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

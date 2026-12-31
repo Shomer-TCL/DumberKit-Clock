@@ -19,4 +19,18 @@ class ClockTabActionsTest {
         assertEquals(CompletedLapSummary(1, 2500L, 2500L), completedLapSummary(listOf(2500L)))
         assertEquals(CompletedLapSummary(3, 300L, 550L), completedLapSummary(listOf(600L, 750L, 300L)))
     }
+
+    @Test fun cleanWarmTabsDoNotRequeryUntilDirty() {
+        assertFalse(warmTabNeedsRefresh(loaded = true, dirty = false))
+        assertTrue(warmTabNeedsRefresh(loaded = true, dirty = true))
+        assertTrue(warmTabNeedsRefresh(loaded = false, dirty = false))
+        assertFalse(warmTabNeedsRefresh(loaded = false, dirty = true, inFlight = true))
+    }
+
+    @Test fun lapProjectionThrottlesOnlyRunningNonemptyList() {
+        assertFalse(shouldProjectLapRows(0, true, 1000L))
+        assertFalse(shouldProjectLapRows(2, true, 249L))
+        assertTrue(shouldProjectLapRows(2, true, 250L))
+        assertTrue(shouldProjectLapRows(2, false, 0L))
+    }
 }

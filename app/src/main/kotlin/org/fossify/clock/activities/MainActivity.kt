@@ -10,6 +10,7 @@ import android.graphics.drawable.Icon
 import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.core.widget.NestedScrollView
 import org.fossify.clock.BuildConfig
@@ -60,6 +61,8 @@ import java.util.Locale
 class MainActivity : SimpleActivity(), ShomerRecolored {
     override val dpadRows = true
     private val screenKeyPress = ReleaseAction()
+    private var pendingScreenAction: (() -> Unit)? = null
+    private val footerFocusListener = ViewTreeObserver.OnGlobalFocusChangeListener { _, _ -> refreshFooter() }
     private var focusFallbackToken = Any()
     private val tabLabels = listOf(R.string.clock, org.fossify.commons.R.string.alarm, R.string.stopwatch, R.string.timer)
     private val tabs by lazy { listOf(binding.tabClock, binding.tabAlarm, binding.tabStopwatch, binding.tabTimer) }
@@ -91,7 +94,9 @@ class MainActivity : SimpleActivity(), ShomerRecolored {
             dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, 0))
             dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER, 0))
         }
-        binding.softNext.setOnClickListener { nextTab(1) }
+        binding.softContext.setOnClickListener { getCurrentScreen()?.secondaryAction()?.second?.invoke() }
+        binding.root.viewTreeObserver.addOnGlobalFocusChangeListener(footerFocusListener)
+        refreshFooter()
         updateWidgets()
         migrateFirstDayOfWeek()
         ensureBackgroundThread {
@@ -138,7 +143,7 @@ class MainActivity : SimpleActivity(), ShomerRecolored {
         binding.mainHolder.setBackgroundColor(look.page)
         binding.mainTabsHolder.setBackgroundColor(look.page)
         binding.mainSoftkeys.setBackgroundColor(look.bar)
-        listOf(binding.softOptions, binding.softCenter, binding.softNext).forEach { it.setTextColor(look.barText) }
+        listOf(binding.softOptions, binding.softCenter, binding.softContext).forEach { it.setTextColor(look.barText) }
         binding.mainToolbar.setBackgroundColor(look.bar)
         binding.mainToolbar.setTitleTextColor(look.barText)
         updateTabs()
@@ -238,6 +243,9 @@ class MainActivity : SimpleActivity(), ShomerRecolored {
         }
     }
 
+    internal fun showingAlarm(): Boolean = binding.viewPager.currentItem == TAB_ALARM_INDEX
+    internal fun showingTimer(): Boolean = binding.viewPager.currentItem == TAB_TIMER_INDEX
+
     internal fun showingClock(): Boolean =
         binding.viewPager.currentItem == TAB_CLOCK_INDEX
 
@@ -289,8 +297,21 @@ class MainActivity : SimpleActivity(), ShomerRecolored {
                 if (selected) setStroke((2 * resources.displayMetrics.density).toInt().coerceAtLeast(1), look.accent)
             }
         }
-        binding.mainToolbar.setTitle(tabLabels[active])
-        binding.softCenter.setText(if (active == TAB_STOPWATCH_INDEX) R.string.dpad_clock_start_pause else R.string.dpad_clock_select)
+        binding.mainToolbar.title = getString(R.string.dpad_clock_tab_title, getString(tabLabels[active]))
+        refreshFooter()
+    }
+
+    internal fun refreshFooter() {
+        val screen = getCurrentScreen()
+        val center = getString(screen?.primaryActionLabel() ?: R.string.dpad_clock_select)
+        val right = screen?.secondaryAction()?.first?.let { getString(it) }.orEmpty()
+        if (binding.softCenter.text.toString() != center) binding.softCenter.text = center
+        if (binding.softContext.text.toString() != right) binding.softContext.text = right
+    }
+
+    override fun onDestroy() {
+        if (binding.root.viewTreeObserver.isAlive) binding.root.viewTreeObserver.removeOnGlobalFocusChangeListener(footerFocusListener)
+        super.onDestroy()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -305,6 +326,7 @@ class MainActivity : SimpleActivity(), ShomerRecolored {
 
     private fun cancelScreenInput() {
         screenKeyPress.cancel()
+        pendingScreenAction = null
         focusFallbackToken = Any()
     }
 
@@ -313,6 +335,7 @@ class MainActivity : SimpleActivity(), ShomerRecolored {
     private fun showScreen(index: Int, focusPage: Boolean = true) {
         if (index !in 0 until TABS_COUNT) return
         cancelScreenInput()
+        if (binding.viewPager.currentItem != index) getCurrentScreen()?.rememberFocus()
         getCurrentScreen()?.cancelDpadPress()
         binding.viewPager.setCurrentItem(index, false)
         updateTabs()
@@ -351,17 +374,28 @@ class MainActivity : SimpleActivity(), ShomerRecolored {
         }
         val action: (() -> Unit)? = when (event.keyCode) {
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SOFT_LEFT -> ::showScreenMenu
-            KeyEvent.KEYCODE_SOFT_RIGHT -> { { nextTab(1) } }
+            KeyEvent.KEYCODE_SOFT_RIGHT -> getCurrentScreen()?.secondaryAction()?.second ?: {}
             in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_4 -> { { showScreen(event.keyCode - KeyEvent.KEYCODE_1) } }
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (binding.viewPager.currentItem == TAB_CLOCK_INDEX) { { nextTab(-1) } } else null
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (binding.viewPager.currentItem == TAB_CLOCK_INDEX) { { nextTab(1) } } else null
+            KeyEvent.KEYCODE_DPAD_LEFT -> { { nextTab(-1) } }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> { { nextTab(1) } }
             else -> null
         }
         if (action != null) {
             val key = OkPressKey(event.keyCode, event.deviceId, event.downTime)
+            // Context actions own their original focus and callback, not a
+            // replacement row that happened to receive focus on key release.
+            val owner = if (event.keyCode == KeyEvent.KEYCODE_SOFT_RIGHT) currentFocus ?: binding.viewPager else binding.viewPager
             when (event.action) {
-                KeyEvent.ACTION_DOWN -> screenKeyPress.down(key, binding.viewPager, hasWindowFocus(), event.isCanceled, !freshDown)
-                KeyEvent.ACTION_UP -> if (screenKeyPress.up(key, binding.viewPager, hasWindowFocus(), event.isCanceled)) action()
+                KeyEvent.ACTION_DOWN -> {
+                    if (freshDown) pendingScreenAction = action
+                    screenKeyPress.down(key, owner, hasWindowFocus(), event.isCanceled, !freshDown)
+                }
+                KeyEvent.ACTION_UP -> {
+                    val pending = pendingScreenAction
+                    pendingScreenAction = null
+                    if (screenKeyPress.up(key, owner, hasWindowFocus(), event.isCanceled)) pending?.invoke()
+                    refreshFooter()
+                }
             }
             return true
         }

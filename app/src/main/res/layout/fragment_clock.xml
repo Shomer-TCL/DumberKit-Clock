@@ -12,6 +12,12 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
+        <LinearLayout
+            android:id="@+id/clock_hero"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="4dp"
+            android:orientation="vertical">
         <org.fossify.clock.views.MyTextClock
             android:id="@+id/clock_time"
             android:layout_width="match_parent"
@@ -62,6 +68,8 @@
             android:gravity="center_horizontal"
             android:textSize="15sp"
             tools:text="Thu, 8:00" />
+
+        </LinearLayout>
 
         <org.fossify.commons.views.MyRecyclerView
             android:id="@+id/time_zones_list"

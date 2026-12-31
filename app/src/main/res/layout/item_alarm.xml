@@ -66,13 +66,17 @@
         app:layout_constraintTop_toTopOf="parent" />
 
     <!-- on / off switch picture with an arrow, see DpadSwitchDrawable (no text to translate) -->
-    <ImageView
+    <TextView
         android:id="@+id/alarm_state"
         android:layout_width="@dimen/dpad_alarm_state_width"
         android:layout_height="@dimen/dpad_alarm_state_height"
         android:layout_marginStart="@dimen/normal_margin"
         android:padding="@dimen/dpad_alarm_state_padding"
-        android:scaleType="fitCenter"
+        android:gravity="center"
+        android:textSize="11sp"
+        android:maxLines="1"
+        android:focusable="false"
+        android:clickable="false"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="parent" />

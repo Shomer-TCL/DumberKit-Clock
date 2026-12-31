@@ -6,6 +6,9 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
 import android.os.Bundle
+import android.os.SystemClock
+import org.fossify.clock.helpers.applyClockCard
+import org.fossify.clock.helpers.shouldProjectLapRows
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -56,6 +59,7 @@ class StopwatchFragment : Fragment(), DpadScreen {
     private val lapRequests = AlarmSummaryRequests()
     private var lapSorting = 0
     private var pendingStart: Long? = null
+    private var lastLapProjectionMs = 0L
 
     private var latestLapTime: Long = 0L
     private var latestTotalTime: Long = 0L
@@ -140,6 +144,7 @@ class StopwatchFragment : Fragment(), DpadScreen {
 
     override fun onPause() {
         cancelDpadPress()
+        lapRequests.begin()
         super.onPause()
         Stopwatch.removeUpdateListener(updateListener)
     }
@@ -158,6 +163,7 @@ class StopwatchFragment : Fragment(), DpadScreen {
         binding.apply {
             requireContext().updateTextColors(stopwatchFragment)
             stopwatchTime.setTextColor(properTextColor)
+            stopwatchTime.applyClockCard()
             stopwatchPlayPause.background = resources.getColoredDrawableWithColor(
                 drawableId = R.drawable.circle_background_filled,
                 color = properPrimaryColor
@@ -205,8 +211,6 @@ class StopwatchFragment : Fragment(), DpadScreen {
         val state = Stopwatch.state
         val action: (() -> Unit)? = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> ::togglePlayPause
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (state == Stopwatch.State.PAUSED) ::resetStopwatch else null
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (state == Stopwatch.State.RUNNING) ::addLap else null
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
                 if (event.action == KeyEvent.ACTION_DOWN && !event.isCanceled) {
                     val step = resources.getDimensionPixelSize(R.dimen.dpad_laps_scroll_step)
@@ -225,6 +229,18 @@ class StopwatchFragment : Fragment(), DpadScreen {
                 centerPress.release(key, root, state, event.isCanceled) -> action?.invoke()
         }
         return true
+    }
+
+    override fun primaryActionLabel(): Int = when (Stopwatch.state) {
+        Stopwatch.State.RUNNING -> R.string.dpad_pause
+        Stopwatch.State.PAUSED -> R.string.dpad_clock_resume
+        else -> R.string.dpad_start
+    }
+
+    override fun secondaryAction(): Pair<Int, () -> Unit>? = when (Stopwatch.state) {
+        Stopwatch.State.RUNNING -> R.string.lap to { if (Stopwatch.state == Stopwatch.State.RUNNING) addLap() }
+        Stopwatch.State.PAUSED -> R.string.dpad_reset to { if (Stopwatch.state == Stopwatch.State.PAUSED) resetStopwatch() }
+        else -> null
     }
 
     override fun getDpadMenuItems(): List<Pair<Int, () -> Unit>> {
@@ -372,6 +388,7 @@ class StopwatchFragment : Fragment(), DpadScreen {
         )
         val sorting = lapSorting
         val ticket = lapRequests.begin()
+        lastLapProjectionMs = SystemClock.elapsedRealtime()
         viewLifecycleOwner.lifecycleScope.launch {
             val rows = withContext(Dispatchers.Default) { stopwatchLapRows(saved, live, sorting) }
             if (view === screen && stopwatchAdapter === adapter && lapRequests.isCurrent(ticket)) {
@@ -393,21 +410,26 @@ class StopwatchFragment : Fragment(), DpadScreen {
 
     private val updateListener = object : Stopwatch.UpdateListener {
         override fun onUpdate(totalTime: Long, lapTime: Long, useLongerMSFormat: Boolean) {
-            binding.stopwatchTime.text = totalTime.formatStopwatchTime(useLongerMSFormat)
+            val text = totalTime.formatStopwatchTime(useLongerMSFormat)
+            if (binding.stopwatchTime.text.toString() != text) binding.stopwatchTime.text = text
             latestLapTime = lapTime
             latestTotalTime = totalTime
-            // We just update the list everytime for simplicity.
-            // dafa9e0ad88fdf77c19b91caec0683a3a87b8f50 would be more efficient.
-            updateLaps()
+            // Keep the headline at engine cadence, but do not launch/sort/diff
+            // a hidden or empty lap list ten times per second. An explicit
+            // lap/sort/reset or pause still refreshes immediately.
+            if (shouldProjectLapRows(Stopwatch.laps.size, Stopwatch.state == Stopwatch.State.RUNNING,
+                    SystemClock.elapsedRealtime() - lastLapProjectionMs)) updateLaps()
         }
 
         override fun onStateChanged(state: Stopwatch.State) {
             updateIcons(state)
             binding.stopwatchLap.beVisibleIf(state == Stopwatch.State.RUNNING)
             binding.stopwatchReset.beVisibleIf(state != Stopwatch.State.STOPPED)
-            // the arrows show the keys that work right now (see onDpadKey)
-            binding.stopwatchLeftHint.beVisibleIf(state == Stopwatch.State.PAUSED)
-            binding.stopwatchRightHint.beVisibleIf(state == Stopwatch.State.RUNNING)
+            // Horizontal arrows always change tabs now. The actual lap/reset
+            // shortcut is labeled in the contextual right softkey.
+            binding.stopwatchLeftHint.beGone()
+            binding.stopwatchRightHint.beGone()
+            (activity as? MainActivity)?.refreshFooter()
         }
     }
 }

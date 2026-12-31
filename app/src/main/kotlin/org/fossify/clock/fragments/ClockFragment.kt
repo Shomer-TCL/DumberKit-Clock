@@ -48,12 +48,16 @@ class ClockFragment : Fragment(), DpadScreen {
     private val zoneFocus = TimeZoneFocusRequests()
 
     private lateinit var binding: FragmentClockBinding
+    private var rememberedZoneId: Int? = null
+    private var rememberedAddRow = false
+    private var zonePresentation: List<Any>? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?,
     ): View {
+        zonePresentation = null
         binding = FragmentClockBinding.inflate(inflater, container, false)
         return binding.root
     }
@@ -91,7 +95,9 @@ class ClockFragment : Fragment(), DpadScreen {
 
     override fun focusFirst(): Boolean {
         if (view == null || !binding.root.isShown || (activity as? MainActivity)?.showingClock() != true) return false
-        if (!binding.timeZonesList.focusItem(0) { view === binding.root && binding.root.isShown && (activity as? MainActivity)?.showingClock() == true }) {
+        val adapter = binding.timeZonesList.adapter as? TimeZonesAdapter
+        val index = rememberedZoneId?.let { adapter?.getItemKeyPosition(it) }?.takeIf { it >= 0 } ?: 0
+        if (rememberedAddRow || !binding.timeZonesList.focusItem(index) { view === binding.root && binding.root.isShown && (activity as? MainActivity)?.showingClock() == true }) {
             binding.timeZonesAdd.root.requestFocusFromTouch()
         }
         return true
@@ -115,6 +121,7 @@ class ClockFragment : Fragment(), DpadScreen {
         val safeContext = context ?: return
         binding.apply {
             safeContext.updateTextColors(clockFragment)
+            clockHero.applyClockCard()
             // the scroll view would take the focus itself, only the time zones and the "+" row should
             clockFragment.isFocusable = false
             timeZonesAdd.dpadAddRowLabel.setText(R.string.dpad_add_time_zone)
@@ -158,7 +165,7 @@ class ClockFragment : Fragment(), DpadScreen {
             }
             screen.apply {
                 clockAlarm.beVisibleIf(true)
-                clockAlarm.text = nextAlarm.ifEmpty { getString(R.string.dpad_clock_no_upcoming_alarm) }
+                clockAlarm.text = if (nextAlarm.isEmpty()) getString(R.string.dpad_clock_no_upcoming_alarm) else getString(R.string.dpad_clock_next_alarm, nextAlarm)
                 clockAlarm.colorCompoundDrawable(safeContext.getProperTextColor())
             }
         }
@@ -167,7 +174,14 @@ class ClockFragment : Fragment(), DpadScreen {
     private fun updateTimeZones() {
         val safeContext = activity as? SimpleActivity ?: return
         val selected = selectedTimeZoneIds(safeContext.config.selectedTimeZones)
-        val timeZones = ArrayList(safeContext.getAllTimeZonesModified().filter { it.id in selected })
+        val presentation = listOf(selected, safeContext.config.editedTimeZoneTitles.toSet(),
+            java.util.Locale.getDefault().toLanguageTag(), safeContext.config.use24HourFormat,
+            safeContext.getProperPrimaryColor(), safeContext.getProperBackgroundColor(), safeContext.getProperTextColor())
+        if (presentation == zonePresentation) return
+        zonePresentation = presentation
+        // Most users have no added world clocks; avoid allocating/filtering the
+        // entire timezone catalog every time they return to the Clock tab.
+        val timeZones: ArrayList<MyTimeZone> = if (selected.isEmpty()) arrayListOf() else ArrayList(safeContext.getAllTimeZonesModified().filter { it.id in selected })
         binding.timeZonesList.beVisibleIf(timeZones.isNotEmpty())
         if (timeZones.isEmpty()) {
             (binding.timeZonesList.adapter as? TimeZonesAdapter)?.updateItems(arrayListOf())
@@ -191,15 +205,27 @@ class ClockFragment : Fragment(), DpadScreen {
         }
     }
 
-    /** Delete for the focused time zone (OK renames it), then add. */
+    private fun focusedZone() = if (view != null)
+        (binding.timeZonesList.adapter as? TimeZonesAdapter)?.timeZones?.getOrNull(binding.timeZonesList.focusedAdapterPosition()) else null
+
+    override fun rememberFocus() {
+        if (view == null) return
+        rememberedAddRow = binding.timeZonesAdd.root.isFocused
+        rememberedZoneId = focusedZone()?.id
+    }
+
+    override fun primaryActionLabel(): Int = if (focusedZone() != null) org.fossify.commons.R.string.rename else R.string.dpad_clock_add
+
+    override fun secondaryAction(): Pair<Int, () -> Unit>? = if (view != null) R.string.dpad_clock_add to ::addTimeZone else null
+
     override fun getDpadMenuItems(): List<Pair<Int, () -> Unit>> {
-        val adapter = binding.timeZonesList.adapter as? TimeZonesAdapter
-        val focusedZone = adapter?.timeZones?.getOrNull(binding.timeZonesList.focusedAdapterPosition())
+        if (view == null) return emptyList()
         val items = ArrayList<Pair<Int, () -> Unit>>()
-        if (adapter != null && focusedZone != null) {
-            items += org.fossify.commons.R.string.delete to { deleteTimeZone(focusedZone) }
-        }
         items += R.string.dpad_add_time_zone to ::addTimeZone
+        focusedZone()?.let { zone ->
+            items += org.fossify.commons.R.string.rename to { renameZone(zone.id) }
+            items += org.fossify.commons.R.string.delete to { deleteTimeZone(zone) }
+        }
         return items
     }
 

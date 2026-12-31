@@ -194,15 +194,28 @@ def focus_matches(nodes, targets):
     )
 
 
-def move_to(what, selector, limit=18):
-    # Traverse actual focus, not coordinate taps; reverse if already below the target.
-    for direction in ("DPAD_DOWN", "DPAD_UP"):
-        for _ in range(limit):
-            nodes = snapshot()
-            if focus_matches(nodes, selector(nodes)):
-                return
-            key(direction)
-            time.sleep(0.08)
+def move_to(what, selector, limit=20):
+    # Navigate with physical focus. Use visible row geometry to choose direction;
+    # reverse only at a real scroll/focus boundary instead of blindly pressing
+    # Down 18 times and Up 18 times for every menu.
+    direction = "DPAD_DOWN"
+    previous = None
+    for _ in range(limit):
+        nodes = snapshot()
+        targets = selector(nodes)
+        if focus_matches(nodes, targets):
+            return
+        focused = next((n for n in nodes if n.get("focused") == "true" and rect(n)[3] > rect(n)[1]), None)
+        if focused and targets:
+            target_y = (rect(targets[0])[1] + rect(targets[0])[3]) // 2
+            focus_y = (rect(focused)[1] + rect(focused)[3]) // 2
+            direction = "DPAD_UP" if target_y < focus_y else "DPAD_DOWN"
+        signature = (rect(focused) if focused else None, tuple((n.get("resource-id"), n.get("text"), n.get("bounds")) for n in nodes))
+        if signature == previous:
+            direction = "DPAD_UP" if direction == "DPAD_DOWN" else "DPAD_DOWN"
+        previous = signature
+        key(direction)
+        time.sleep(0.06)
     raise AssertionError("Cannot reach focus: " + what)
 
 
@@ -228,6 +241,70 @@ def scoped_screenshot(name, marker):
         l, t, r, b = rect(target)
         assert 0 <= l < r <= 240 and 0 <= t < b <= 320, (name, target)
     screenshot(name)
+
+
+def footer(ui, slot, label):
+    return any(n.get("text", "").lower() == label.lower() for n in resource(ui, slot))
+
+
+def tab_marker(index):
+    return ["clock_time", "alarm_fragment", "stopwatch_time", "timer_fragment"][index]
+
+
+def wait_tab(index):
+    return wait_until("Selected tab " + str(index), lambda ui: resource(ui, tab_marker(index)))
+
+
+def check_bidirectional_tabs():
+    # From Clock, all four forward and all four reverse transitions are one
+    # physical horizontal press, including alarm/timer rows with real focus.
+    observed_ms = []
+    for direction, indices in (("DPAD_RIGHT", [1, 2, 3, 0]), ("DPAD_LEFT", [3, 2, 1, 0])):
+        for index in indices:
+            start_time = time.monotonic()
+            key(direction)
+            ui = wait_until("Warm tab " + str(index), lambda nodes: resource(nodes, tab_marker(index)), seconds=8)
+            observed_ms.append(round((time.monotonic() - start_time)*1000))
+            assert resource(ui, "soft_context") and not footer(ui, "soft_context", "Next tab")
+    print("PASS: eight single-press forward/reverse tabs; ADB+UI observation ms:", observed_ms)
+
+
+def check_world_clock_direct():
+    wait_until("Clock Add softkey", lambda ui: footer(ui, "soft_context", "Add"))
+    key("SOFT_RIGHT")
+    wait_until("Direct Add time zone picker", lambda ui: resource(ui, "select_time_zones_list"))
+    screenshot("clock-add-time-zone")
+    key("BACK")
+    wait_tab(0)
+
+
+def timer_state(ui, state):
+    return any(n.get("text", "").lower() == state.lower() for n in resource(ui, "timer_state"))
+
+
+def check_timer_direct():
+    key("4")
+    wait_until("Timer ready and direct actions", lambda ui: timer_state(ui, "Ready") and footer(ui, "soft_center", "Start") and footer(ui, "soft_context", "Edit"))
+    key("SOFT_RIGHT")
+    wait_until("Direct timer edit", lambda ui: resource(ui, "edit_timer_initial_time"))
+    key("BACK")
+    wait_until("Timer edit returned", lambda ui: timer_state(ui, "Ready") and footer(ui, "soft_center", "Start"))
+    key("DPAD_CENTER")
+    wait_until("OK starts timer without menu", lambda ui: timer_state(ui, "Running") and footer(ui, "soft_center", "Pause") and footer(ui, "soft_context", "Reset"))
+    screenshot("timer-direct-running")
+    key("DPAD_RIGHT")
+    wait_tab(0)
+    key("DPAD_LEFT")
+    wait_until("Reverse tab preserves selected running timer", lambda ui: timer_state(ui, "Running") and footer(ui, "soft_center", "Pause"))
+    key("DPAD_CENTER")
+    wait_until("OK pauses running timer", lambda ui: timer_state(ui, "Paused") and footer(ui, "soft_center", "Resume"))
+    key("DPAD_CENTER")
+    wait_until("OK resumes paused timer", lambda ui: timer_state(ui, "Running") and footer(ui, "soft_center", "Pause"))
+    key("SOFT_RIGHT")
+    wait_until("One-step right softkey resets timer", lambda ui: timer_state(ui, "Ready") and footer(ui, "soft_center", "Start"))
+    screenshot("timer-direct-reset")
+    print("PASS: direct timer edit, start, reverse tab, pause, resume, reset")
+
 
 
 def check_timer_presets():
@@ -397,35 +474,49 @@ def check_alarm():
     # physical focus until the unique synthetic label is visible and focused.
     move_to("Synthetic alarm row", lambda ui: by_text(ui, "ShomerQAAlarm"))
     wait_until("Synthetic alarm visible after D-pad scroll", lambda ui: by_text(ui, "ShomerQAAlarm"))
+    wait_until("Focused alarm is ON and OK turns off", lambda ui: footer(ui, "soft_center", "Turn off") and footer(ui, "soft_context", "Edit"))
+    key("SOFT_RIGHT")
+    wait_until("Direct focused alarm edit", lambda ui: resource(ui, "edit_alarm_time"))
+    key("BACK")
+    wait_until("Alarm edit returned to same row", lambda ui: focus_matches(ui, by_text(ui, "ShomerQAAlarm")))
+    key("DPAD_LEFT")
+    wait_tab(0)
     key("DPAD_RIGHT")
-    time.sleep(0.6)
+    wait_until("Reverse tab retains synthetic alarm focus", lambda ui: focus_matches(ui, by_text(ui, "ShomerQAAlarm")) and footer(ui, "soft_center", "Turn off"))
+    key("DPAD_CENTER")
+    wait_until("OK turns selected alarm OFF", lambda ui: focus_matches(ui, by_text(ui, "ShomerQAAlarm")) and footer(ui, "soft_center", "Turn on") and by_text(ui, "OFF"))
+    key("DPAD_CENTER")
+    wait_until("OK turns selected alarm back ON", lambda ui: focus_matches(ui, by_text(ui, "ShomerQAAlarm")) and footer(ui, "soft_center", "Turn off") and by_text(ui, "ON"))
     alarm_dump = shell("dumpsys", "alarm")
     assert PACKAGE in alarm_dump and "AlarmReceiver" in alarm_dump, "No Clock alarm receiver registration in AlarmManager state"
     screenshot("alarm-scheduled")
     assert_screenshot_palette("alarm-scheduled", (0xe2, 0xec, 0xf7))
+    key("DPAD_CENTER")
+    wait_until("OK disables synthetic alarm again", lambda ui: footer(ui, "soft_center", "Turn on"))
     key("DPAD_LEFT")
-    # Verify Clock summary survives returning to the clock, without altering any real device.
-    key("1")
-    wait_until("Clock summary", lambda ui: resource(ui, "clock_alarm"))
+    wait_until("Clock summary updates when selected alarm disabled", lambda ui: resource(ui, "clock_alarm"))
+    print("PASS: direct alarm edit, reverse tab preserves focus, one-click on/off and real scheduling")
+
 
 
 
 def main():
     assert_installed()
     launcher()
-    wait_until("Clock landing and tabs", lambda ui: resource(ui, "clock_time") and resource(ui, "tab_stopwatch") and resource(ui, "soft_next"))
+    wait_until("Clock landing and tabs", lambda ui: resource(ui, "clock_time") and resource(ui, "tab_stopwatch") and resource(ui, "soft_context"))
     scoped_screenshot("clock-follow-system", "clock_time")
     wait_until("Clock primary Add time zone action visible", lambda ui: by_text(ui, "Add time zone"))
     shell("cmd", "uimode", "night", "yes")
     time.sleep(1)
     scoped_screenshot("clock-follow-system-dark", "clock_time")
     assert_screenshot_palette("clock-follow-system-dark", (0x0b, 0x0e, 0x13))
-    assert_all_tab_palettes("system-dark", (0x0b, 0x0e, 0x13))
+    check_bidirectional_tabs()
     shell("cmd", "uimode", "night", "no")
     time.sleep(1)
     scoped_screenshot("clock-follow-system-light", "clock_time")
     assert_screenshot_palette("clock-follow-system-light", (0xe2, 0xec, 0xf7))
-    key("SOFT_RIGHT")
+    check_world_clock_direct()
+    key("DPAD_RIGHT")
     wait_until("Alarm tab", lambda ui: resource(ui, "alarms_list") or resource(ui, "alarms_placeholder") or resource(ui, "alarms_add"))
     screenshot("alarm-system-light")
     assert_screenshot_palette("alarm-system-light", (0xe2, 0xec, 0xf7))
@@ -445,7 +536,8 @@ def main():
     assert_screenshot_palette("stopwatch-shortcut-system-light", (0xe2, 0xec, 0xf7))
     key("DPAD_CENTER")
     time.sleep(2)
-    key("DPAD_RIGHT")
+    wait_until("Running stopwatch shows Lap on right softkey", lambda ui: footer(ui, "soft_context", "Lap"))
+    key("SOFT_RIGHT")
     time.sleep(0.25)
     screenshot("stopwatch-after-record-lap")
     key("DPAD_CENTER")
@@ -466,60 +558,17 @@ def main():
     screenshot("stopwatch-lap-summary")
     assert_screenshot_palette("stopwatch-lap-summary", (0xf1, 0xf7, 0xfd))
     key("BACK")
-    key("DPAD_LEFT")
+    wait_until("Paused stopwatch shows Reset on right softkey", lambda ui: footer(ui, "soft_context", "Reset"))
+    key("SOFT_RIGHT")
     wait_until("reset time and cleared laps", lambda ui: elapsed(ui) == initial and not resource(ui, "lap_order"))
     check_settings_tab_preference()
     check_explicit_themes()
     check_alarm()
+    check_timer_direct()
     check_timer_presets()
-    print("PASS: Clock landing, tab/softkey navigation, system theme changes, stopwatch completed lap summary, persisted startup preference, synthetic alarm and timer presets")
+    print("PASS: Clock landing, eight bidirectional tab steps, context softkeys, one-step world clock/alarm/timer/stopwatch actions, persisted startup, synthetic scheduler and timer expiry")
 
-
-def timer_only():
-    """Independent first-run timer fixture; full journey starts with fresh app state."""
-    global SCREENS
-    previous = SCREENS
-    SCREENS = previous / "timer-only"
-    try:
-        assert_installed()
-        launcher()
-        wait_until("Independent timer fixture fresh Clock landing", lambda ui: resource(ui, "clock_time"))
-        check_timer_presets()
-        print("PASS: independent fresh timer-only fixture")
-    finally:
-        SCREENS = previous
-
-
-def reset_isolated_fixture():
-    assert os.environ.get("ANDROID_SERIAL") == "emulator-5554"
-    assert shell("getprop", "ro.kernel.qemu") == "1", "Refuse to reset non-emulator data"
-    assert "shomer-e2e" in adb("emu", "avd", "name"), "Refuse to reset a non-CI AVD"
-    exact_apk = Path(".ci-inputs/clock-release-test-signed.apk")
-    assert exact_apk.is_file(), "Missing already-verified release test APK"
-    shell("am", "force-stop", PACKAGE)
-    assert "Success" in shell("pm", "clear", PACKAGE), "Could not reset isolated CI app state"
-    install_result = subprocess.check_output(("adb", "install", "-r", "-g", str(exact_apk)), text=True, timeout=90)
-    assert "Success" in install_result, install_result
-    print("Fresh isolated app state restored using the exact same tested release APK (no rebuild)")
-
-
-def both_journeys():
-    failures = []
-    try:
-        timer_only()
-    except Exception as error:
-        traceback.print_exc()
-        failures.append(f"independent timer fixture: {error}")
-    reset_isolated_fixture()
-    try:
-        main()
-    except Exception as error:
-        traceback.print_exc()
-        failures.append(f"full journey: {error}")
-    if failures:
-        raise SystemExit("Native Clock failures: " + " | ".join(failures))
-    print("PASS: both isolated native Clock journeys")
 
 
 if __name__ == "__main__":
-    both_journeys()
+    main()

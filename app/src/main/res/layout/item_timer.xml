@@ -67,12 +67,16 @@
         app:layout_constraintTop_toTopOf="parent" />
 
     <!-- running or not, the same switch picture as the alarms (DpadSwitchDrawable) -->
-    <ImageView
+    <TextView
         android:id="@+id/timer_state"
         android:layout_width="@dimen/dpad_alarm_state_width"
         android:layout_height="@dimen/dpad_alarm_state_height"
         android:layout_marginStart="@dimen/normal_margin"
-        android:scaleType="fitCenter"
+        android:gravity="center"
+        android:textSize="11sp"
+        android:maxLines="1"
+        android:focusable="false"
+        android:clickable="false"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="parent" />

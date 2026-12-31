@@ -5,6 +5,7 @@ import org.fossify.clock.helpers.focusedAdapterPosition
 import org.fossify.clock.helpers.focusItem
 import org.fossify.clock.helpers.applyDpadFocusHighlight
 import org.fossify.clock.helpers.applyClockCard
+import org.fossify.clock.helpers.warmTabNeedsRefresh
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.clock.R
 import org.fossify.clock.interfaces.DpadScreen
@@ -39,6 +40,8 @@ import org.fossify.clock.models.AlarmEvent
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperTextColor
+import org.fossify.commons.extensions.getProperPrimaryColor
+import java.time.LocalDate
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.extensions.updateTextColors
 import org.fossify.commons.helpers.SORT_BY_CUSTOM
@@ -55,6 +58,11 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
     private val listRequests = AlarmSummaryRequests()
     private var focusGeneration = Any()
     private var alarms = ArrayList<Alarm>()
+    private var rememberedAlarmId: Int? = null
+    private var rememberedAddRow = false
+    private var alarmDirty = true
+    private var alarmLoadInFlight = false
+    private var alarmPresentation: List<Any>? = null
     private var currentEditAlarmDialog: EditAlarmDialog? = null
     private val toggleRequests = mutableMapOf<Int, Any>()
 
@@ -66,8 +74,17 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
         savedInstanceState: Bundle?,
     ): View {
         wereAlarmsLoaded = false
+        alarmDirty = true
+        alarmLoadInFlight = false
+        alarmPresentation = null
         binding = FragmentAlarmBinding.inflate(inflater, container, false)
         return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        // Preload the existing alarm rows once so the first tab transition is warm.
+        setupViews()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -105,7 +122,30 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
             alarmsAdd.root.setOnClickListener { addAlarm() }
         }
 
-        setupAlarms()
+        val safeContext = context ?: return
+        val presentation = listOf(
+            safeContext.config.use24HourFormat,
+            safeContext.config.firstDayOfWeek,
+            safeContext.config.alarmSort,
+            safeContext.getProperTextColor(),
+            safeContext.getProperBackgroundColor(),
+            safeContext.getProperPrimaryColor(),
+            LocalDate.now()
+        )
+        val changed = presentation != alarmPresentation
+        alarmPresentation = presentation
+        if (warmTabNeedsRefresh(wereAlarmsLoaded, alarmDirty, alarmLoadInFlight)) {
+            setupAlarms()
+        } else if (changed) {
+            // Palette/time-format changes can rebind the retained rows without
+            // throwing away the list or repeating the database query.
+            (binding.alarmsList.adapter as? AlarmsAdapter)?.apply {
+                updatePrimaryColor()
+                updateBackgroundColor(safeContext.getProperBackgroundColor())
+                updateTextColor(safeContext.getProperTextColor())
+                updateItems(alarms)
+            }
+        }
     }
 
     override fun onDestroyView() {
@@ -131,25 +171,48 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
         val screen = binding
         val ticket = focusGeneration
         if (!ownsFocusRequest(screen, ticket)) return false
-        screen.alarmFragment.scrollTo(0, 0)
-        if (alarms.isEmpty() || !screen.alarmsList.focusItem(0) { ownsFocusRequest(screen, ticket) }) {
+        val position = alarms.indexOfFirst { it.id == rememberedAlarmId }.coerceAtLeast(0)
+        if (!rememberedAddRow && position == 0) screen.alarmFragment.scrollTo(0, 0)
+        if (rememberedAddRow || alarms.isEmpty() || !screen.alarmsList.focusItem(position) { ownsFocusRequest(screen, ticket) }) {
             screen.alarmsAdd.root.requestFocus()
         }
         return true
     }
 
     private fun ownsFocusRequest(screen: FragmentAlarmBinding, ticket: Any): Boolean =
-        view === screen.root && screen.root.isShown && focusGeneration === ticket
+        view === screen.root && screen.root.isShown && focusGeneration === ticket && (activity as? MainActivity)?.showingAlarm() == true
 
-    /** Delete for the focused alarm (OK opens it, left / right switch it), then add and sort. */
-    override fun getDpadMenuItems(): List<Pair<Int, () -> Unit>> {
-        val items = ArrayList<Pair<Int, () -> Unit>>()
-        val focusedAlarm = alarms.getOrNull(binding.alarmsList.focusedAdapterPosition())
-        val adapter = binding.alarmsList.adapter as? AlarmsAdapter
-        if (focusedAlarm != null && adapter != null) {
-            items += org.fossify.commons.R.string.delete to { adapter.confirmDelete(focusedAlarm) }
+    private fun focusedAlarm() = if (view != null && this::binding.isInitialized)
+        alarms.getOrNull(binding.alarmsList.focusedAdapterPosition()) else null
+
+    override fun rememberFocus() {
+        if (view == null) return
+        rememberedAddRow = binding.alarmsAdd.root.isFocused
+        rememberedAlarmId = focusedAlarm()?.id
+    }
+
+    override fun primaryActionLabel(): Int = focusedAlarm()?.let {
+        if (it.isEnabled) R.string.dpad_turn_off else R.string.dpad_turn_on
+    } ?: R.string.dpad_clock_add
+
+    override fun secondaryAction(): Pair<Int, () -> Unit>? {
+        if (view == null) return null
+        val id = focusedAlarm()?.id ?: return R.string.dpad_clock_add to ::addAlarm
+        return org.fossify.commons.R.string.edit to {
+            alarms.firstOrNull { it.id == id }?.let(::openEditAlarm)
         }
+    }
+
+    override fun getDpadMenuItems(): List<Pair<Int, () -> Unit>> {
+        if (view == null) return emptyList()
+        val items = ArrayList<Pair<Int, () -> Unit>>()
         items += R.string.add_alarm to ::addAlarm
+        val alarm = focusedAlarm()
+        val adapter = binding.alarmsList.adapter as? AlarmsAdapter
+        if (alarm != null && adapter != null) {
+            items += org.fossify.commons.R.string.edit to { alarms.firstOrNull { it.id == alarm.id }?.let(::openEditAlarm) }
+            items += org.fossify.commons.R.string.delete to { alarms.firstOrNull { it.id == alarm.id }?.let(adapter::confirmDelete) }
+        }
         items += R.string.dpad_sort to ::showSortingDialog
         return items
     }
@@ -196,6 +259,7 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
         if (!this::binding.isInitialized || view !== binding.root) return
         val screen = binding
         val load = listRequests.begin()
+        alarmLoadInFlight = true
         getSortedAlarms { sortedAlarms ->
             if (view !== screen.root || !listRequests.isCurrent(load)) return@getSortedAlarms
             val oldAlarms = alarms
@@ -241,6 +305,9 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
             binding.alarmsPlaceholder.beVisibleIf(alarms.isEmpty())
 
             wereAlarmsLoaded = true
+            alarmLoadInFlight = false
+            alarmDirty = false
+            (activity as? MainActivity)?.refreshFooter()
             if (focusFirstWhenLoaded) {
                 focusFirstWhenLoaded = false
                 focusFirst()
@@ -316,7 +383,12 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
 
     @Subscribe(threadMode = ThreadMode.MAIN)
     fun onMessageEvent(@Suppress("unused") event: AlarmEvent.Refresh) {
-        setupAlarms()
+        alarmDirty = true
+        if ((activity as? MainActivity)?.showingAlarm() == true) setupAlarms()
+        else if (alarmLoadInFlight) {
+            listRequests.begin()
+            alarmLoadInFlight = false
+        }
         (activity as? MainActivity)?.updateClockTabAlarm()
     }
 }

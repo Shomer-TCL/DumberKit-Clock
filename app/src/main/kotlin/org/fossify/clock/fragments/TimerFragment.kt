@@ -1,6 +1,7 @@
 package org.fossify.clock.fragments
 
 import org.fossify.clock.helpers.focusItem
+import org.fossify.clock.helpers.warmTabNeedsRefresh
 import org.fossify.clock.helpers.applyDpadFocusHighlight
 import org.fossify.clock.helpers.applyClockCard
 import org.fossify.clock.helpers.clockTimerPresetMinutes
@@ -16,6 +17,9 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.Fragment
 import org.fossify.clock.activities.SimpleActivity
+import org.fossify.clock.activities.MainActivity
+import org.fossify.clock.helpers.focusedAdapterPosition
+import org.fossify.clock.models.TimerState
 import org.fossify.clock.adapters.TimerAdapter
 import org.fossify.clock.databinding.FragmentTimerBinding
 import org.fossify.clock.dialogs.ChangeTimerSortDialog
@@ -49,6 +53,11 @@ class TimerFragment : Fragment(), DpadScreen {
     private var editorOwner: Any? = null
     private var currentEditAlarmDialog: EditTimerDialog? = null
     private var wereTimersShown = false
+    private var rememberedTimerId: Int? = null
+    private var rememberedAddRow = false
+    private var timersDirty = true
+    private var timersLoaded = false
+    private var timersLoadInFlight = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,8 +83,53 @@ class TimerFragment : Fragment(), DpadScreen {
         super.onDestroy()
     }
 
-    /** Only sorting: timers are added with the "+" row, OK on a timer shows its own actions. */
-    override fun getDpadMenuItems() = listOf<Pair<Int, () -> Unit>>(R.string.new_timer to ::addTimer, R.string.dpad_clock_timer_presets to ::showTimerPresets, R.string.dpad_sort to ::showSortingDialog)
+    private fun focusedTimer(): Timer? = if (view != null && this::timerAdapter.isInitialized)
+        timerAdapter.timerAt(binding.timersList.focusedAdapterPosition()) else null
+
+    override fun rememberFocus() {
+        if (view == null) return
+        rememberedAddRow = binding.timersAdd.root.isFocused
+        rememberedTimerId = focusedTimer()?.id
+    }
+
+    override fun focusFirst(): Boolean {
+        if (view == null || !this::timerAdapter.isInitialized || (activity as? MainActivity)?.showingTimer() != true) return false
+        val list = binding.timersList
+        val index = rememberedTimerId?.let(timerAdapter::getItemKeyPosition)?.takeIf { it >= 0 } ?: 0
+        if (rememberedAddRow || !list.focusItem(index) { view === binding.root && (activity as? MainActivity)?.showingTimer() == true }) {
+            binding.timersAdd.root.requestFocusFromTouch()
+        }
+        return true
+    }
+
+    override fun primaryActionLabel(): Int = when (focusedTimer()?.state) {
+        is TimerState.Running -> R.string.dpad_pause
+        is TimerState.Paused -> R.string.dpad_clock_resume
+        is TimerState.Idle, is TimerState.Finished -> R.string.dpad_start
+        else -> R.string.dpad_clock_add
+    }
+
+    override fun secondaryAction(): Pair<Int, () -> Unit>? {
+        if (view == null) return null
+        val timer = focusedTimer() ?: return R.string.dpad_clock_add to ::addTimer
+        return if (timer.state is TimerState.Idle) {
+            org.fossify.commons.R.string.edit to { timerAdapter.timerAt(timerAdapter.getItemKeyPosition(timer.id ?: -1))?.let { openEditTimer(it) } }
+        } else R.string.dpad_reset to { timerAdapter.resetSelectedTimer(timer) }
+    }
+
+    override fun getDpadMenuItems(): List<Pair<Int, () -> Unit>> {
+        if (view == null) return emptyList()
+        val items = ArrayList<Pair<Int, () -> Unit>>()
+        items += R.string.new_timer to ::addTimer
+        items += R.string.dpad_clock_timer_presets to ::showTimerPresets
+        focusedTimer()?.let { timer ->
+            items += org.fossify.commons.R.string.edit to { timerAdapter.timerAt(timerAdapter.getItemKeyPosition(timer.id ?: -1))?.let { openEditTimer(it) } }
+            if (timer.state !is TimerState.Idle) items += R.string.dpad_reset to { timerAdapter.resetSelectedTimer(timer) }
+            items += org.fossify.commons.R.string.delete to { timerAdapter.confirmDeleteSelectedTimer(timer) }
+        }
+        items += R.string.dpad_sort to ::showSortingDialog
+        return items
+    }
 
     fun addTimer() {
         activity?.run {
@@ -115,20 +169,23 @@ class TimerFragment : Fragment(), DpadScreen {
         }
 
         wereTimersShown = false
+        timersDirty = true
+        timersLoaded = false
+        timersLoadInFlight = false
         initOrUpdateAdapter()
-        refreshTimers()
+        return binding.root
+    }
 
-        // The initial timer is created asynchronously at first launch.
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        refreshTimers() // preload once with the fragment view already attached
         val screen = binding
+        // The default timer is created asynchronously on a fresh installation.
         if (context?.config?.appRunCount == 1) {
             Handler(Looper.getMainLooper()).postDelayed({
-                if (view === screen.root) {
-                    refreshTimers()
-                }
+                if (this@TimerFragment.view === screen.root && warmTabNeedsRefresh(timersLoaded, timersDirty, timersLoadInFlight)) refreshTimers()
             }, 1000)
         }
-
-        return screen.root
     }
 
     private fun initOrUpdateAdapter() {
@@ -150,7 +207,7 @@ class TimerFragment : Fragment(), DpadScreen {
     override fun onResume() {
         super.onResume()
         updateColors()
-        refreshTimers()
+        if (warmTabNeedsRefresh(timersLoaded, timersDirty, timersLoadInFlight)) refreshTimers()
     }
 
     override fun onShomerLookChanged() = updateColors()
@@ -173,11 +230,21 @@ class TimerFragment : Fragment(), DpadScreen {
         val screen = binding
         val screenActivity = activity ?: return
         val request = listRequests.begin()
+        timersLoadInFlight = true
         val settings = screenActivity.config
         val sort = settings.timerSort
         val custom = settings.timersCustomSorting
         screenActivity.timerHelper.readTimers { result ->
-            val timers = result.getOrNull() ?: return@readTimers
+            val timers = result.getOrNull()
+            if (timers == null) {
+                screenActivity.runOnUiThread {
+                    if (view === screen.root && listRequests.isCurrent(request)) {
+                        timersLoadInFlight = false
+                        timersDirty = true
+                    }
+                }
+                return@readTimers
+            }
             val sorted = when (sort) {
                 SORT_BY_TIMER_DURATION -> timers.sortedBy { it.seconds }
                 SORT_BY_DATE_CREATED -> timers.sortedBy { it.id }
@@ -190,7 +257,7 @@ class TimerFragment : Fragment(), DpadScreen {
                 val adapter = timerAdapter
                 adapter.submitList(sorted.toMutableList()) {
                     screen.root.post afterList@{
-                        if (view !== screen.root || screen.timersList.adapter !== adapter) return@afterList
+                        if (view !== screen.root || screen.timersList.adapter !== adapter || !listRequests.isCurrent(request)) return@afterList
                         screen.timersPlaceholder.beVisibleIf(adapter.itemCount == 0)
                         if (pendingTimer.current != null) {
                             seekCurrentTimer(screen, adapter)
@@ -204,6 +271,10 @@ class TimerFragment : Fragment(), DpadScreen {
                             }
                         }
                         if (adapter.itemCount != 0) wereTimersShown = true
+                        timersDirty = false
+                        timersLoaded = true
+                        timersLoadInFlight = false
+                        (activity as? MainActivity)?.refreshFooter()
                     }
                 }
             }
@@ -237,7 +308,12 @@ class TimerFragment : Fragment(), DpadScreen {
 
     @Subscribe(threadMode = ThreadMode.MAIN)
     fun onMessageEvent(@Suppress("unused") event: TimerEvent.Refresh) {
-        refreshTimers()
+        timersDirty = true
+        if ((activity as? MainActivity)?.showingTimer() == true) refreshTimers()
+        else {
+            listRequests.begin() // discard an older hidden query; load once when revisited
+            timersLoadInFlight = false
+        }
     }
 
     fun updateAlarmSound(alarmSound: AlarmSound) {

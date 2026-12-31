@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.4] - 2026-12-31
+- Bidirectional tab keys, direct alarm/timer/stopwatch actions, contextual softkeys and explicit state labels.
+- Compact clock home and warm tab data retention; no alarm or timer scheduling changes.
+- Streamlined exact release candidate QA.
+
 ## [1.0.2] - 2026-12-03
 ### Changed
 - Shomer copy for the TCL Flip 2: app id `com.shomer.clock`, the left soft key opens the screen's menu, OK acts on

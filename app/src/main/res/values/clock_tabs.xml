@@ -10,6 +10,16 @@
     <string name="dpad_clock_timer_minutes">%1$d min</string>
     <string name="dpad_clock_lap_summary">Lap summary</string>
     <string name="dpad_clock_lap_summary_body">Completed laps: %1$d\nBest: %2$s\nAverage: %3$s</string>
+    <string name="dpad_clock_tab_title">‹ %1$s ›</string>
+    <string name="dpad_clock_add">Add</string>
+    <string name="dpad_clock_next_alarm">Next: %1$s</string>
+    <string name="dpad_clock_resume">Resume</string>
+    <string name="dpad_clock_on">ON</string>
+    <string name="dpad_clock_off">OFF</string>
+    <string name="dpad_clock_ready">Ready</string>
+    <string name="dpad_clock_running">Running</string>
+    <string name="dpad_clock_paused">Paused</string>
+    <string name="dpad_clock_done">Done</string>
     <style name="ClockTabLabel">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_weight">1</item>

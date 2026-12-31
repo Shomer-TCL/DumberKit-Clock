@@ -30,8 +30,8 @@
     <dimen name="dpad_detail_icon_size">24dp</dimen>
     <dimen name="dpad_detail_text_size">16sp</dimen>
     <dimen name="dpad_quick_start_width">140dp</dimen>
-    <dimen name="dpad_alarm_state_width">54dp</dimen>
-    <dimen name="dpad_alarm_state_height">30dp</dimen>
+    <dimen name="dpad_alarm_state_width">60dp</dimen>
+    <dimen name="dpad_alarm_state_height">26dp</dimen>
     <dimen name="dpad_alarm_state_padding">0dp</dimen>
     <!-- the time in the alarm list (the editor keeps the big one) -->
     <dimen name="dpad_alarm_item_time_size">26sp</dimen>

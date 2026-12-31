@@ -19,7 +19,9 @@ import org.fossify.clock.extensions.dbHelper
 import org.fossify.clock.extensions.getFormattedTime
 import org.fossify.clock.extensions.updateWidgets
 import org.fossify.clock.helpers.applyDpadFocusHighlight
+import org.fossify.clock.helpers.bindClockPressIdentity
 import org.fossify.clock.helpers.applyClockCard
+import org.fossify.clock.helpers.applyClockState
 import org.fossify.clock.helpers.dpadPopupMenu
 import org.fossify.clock.interfaces.ToggleAlarmInterface
 import org.fossify.clock.models.Alarm
@@ -109,8 +111,8 @@ class AlarmsAdapter(
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        holder.itemView.setTag(R.id.dpad_press_binding, Any())
         val alarm = alarms[position]
+        holder.itemView.bindClockPressIdentity(alarm.id)
         holder.bindView(
             any = alarm,
             allowSingleClick = true,
@@ -120,32 +122,17 @@ class AlarmsAdapter(
         }
         bindViewHolder(holder)
 
-        // keypad: OK opens the alarm (the click set up by bindView), holding OK shows its actions instead of Commons'
-        // touch selection mode; left / right switch it off / on
-        holder.itemView.setOnLongClickListener {
-            showAlarmActions(holder.itemView, alarm)
-            true
-        }
-    }
-
-    /** Holding OK on an alarm: switch it on / off, delete it. */
-    private fun showAlarmActions(itemView: View, alarm: Alarm) {
-        activity.dpadPopupMenu(itemView).apply {
-            menu.add(0, 0, 0, if (alarm.isEnabled) R.string.dpad_turn_off else R.string.dpad_turn_on)
-            menu.add(0, 1, 1, org.fossify.commons.R.string.delete)
-            setOnMenuItemClickListener {
-                if (it.itemId == 0) {
-                    setAlarmEnabled(alarm, !alarm.isEnabled)
-                } else {
-                    confirmDelete(alarm)
-                }
-                true
+        // OK/touch toggles this exact bound alarm; editor is the right softkey.
+        fun toggleBoundAlarm() {
+            alarms.getOrNull(holder.bindingAdapterPosition)?.takeIf { it.id == alarm.id }?.let {
+                setAlarmEnabled(it, !it.isEnabled)
             }
-            show()
         }
+        holder.itemView.setOnClickListener { toggleBoundAlarm() }
+        holder.itemView.setOnLongClickListener { toggleBoundAlarm(); true }
     }
 
-    /** Left/right on an alarm switch it off/on, like moving its switch. */
+    /** A selected alarm toggles through the original guarded scheduling transaction. */
     private fun setAlarmEnabled(alarm: Alarm, enabled: Boolean) {
         if (alarm.isEnabled == enabled) return
         val expected = alarm.copy()
@@ -166,20 +153,9 @@ class AlarmsAdapter(
 
     /** The on / off switch picture (see [DpadSwitchDrawable]), and an off alarm's time and days dimmed. */
     private fun showAlarmState(binding: ItemAlarmBinding, enabled: Boolean) {
-        val density = resources.displayMetrics.density
         binding.alarmState.apply {
-            background = null
-            clearColorFilter()
-            setImageDrawable(
-                DpadSwitchDrawable(
-                    isOn = enabled,
-                    onColor = properPrimaryColor,
-                    offColor = textColor.adjustAlpha(activity.dpadOffAlpha()),
-                    knobColor = if (enabled) properPrimaryColor.getContrastColor() else backgroundColor,
-                    density = density
-                )
-            )
-            contentDescription = activity.getString(if (enabled) R.string.dpad_turn_off else R.string.dpad_turn_on)
+            applyClockState(if (enabled) R.string.dpad_clock_on else R.string.dpad_clock_off, enabled)
+            contentDescription = activity.getString(if (enabled) R.string.dpad_clock_on else R.string.dpad_clock_off)
         }
 
         val alpha = if (enabled) 1f else activity.dpadOffAlpha()
@@ -253,33 +229,11 @@ class AlarmsAdapter(
 
             alarmSwitch.isChecked = alarm.isEnabled
             alarmSwitch.setColors(textColor, properPrimaryColor, backgroundColor)
-            // the whole row is focused: OK or left/right switch the alarm, the badge shows its state
+            // Explicit state badge; OK switches, Left/Right change tabs.
             showAlarmState(this, alarm.isEnabled)
             alarmHolder.applyClockCard()
             alarmHolder.applyDpadFocusHighlight()
-            alarmHolder.setOnKeyListener { _, keyCode, event ->
-                val enable = when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> false
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> true
-                    else -> {
-                        if (event.action == KeyEvent.ACTION_DOWN) cancelTogglePress()
-                        return@setOnKeyListener false
-                    }
-                }
-                val focused = alarmHolder.isFocused && alarmHolder.hasWindowFocus()
-                val bound = alarms.getOrNull(holder.bindingAdapterPosition)?.takeIf { focused && it == alarm }
-                val owner = alarmHolder.getTag(R.id.dpad_press_binding)
-                val key = OkPressKey(keyCode, event.deviceId, event.downTime)
-                when {
-                    event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 ->
-                        if (bound != null && owner != null && !event.isCanceled) togglePress.begin(key, alarmHolder, owner)
-                        else cancelTogglePress()
-                    event.action == KeyEvent.ACTION_UP &&
-                        togglePress.release(key, alarmHolder.takeIf { bound != null }, owner, event.isCanceled) ->
-                        bound?.let { setAlarmEnabled(it, enable) }
-                }
-                true
-            }
+
         }
     }
 

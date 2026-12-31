@@ -4,11 +4,10 @@ trap 'echo "android-e2e.sh: line $LINENO failed: $BASH_COMMAND" >&2' ERR
 
 # Use a fresh, non-Google AOSP device. Do not point this check at a physical phone.
 image='system-images;android-30;default;x86_64'
-sdkmanager 'emulator' "$image"
 echo no | avdmanager create avd --name shomer-e2e --package "$image" --device pixel_2 --force
 # Runner disks vary (4-7 GB free) and the emulator needs about 7.4 GB for its default
 # data partition; drop preinstalled toolchains this job never uses.
-sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost "$AGENT_TOOLSDIRECTORY/CodeQL"; df -h /
+df -h /
 test -c /dev/kvm
 sudo chgrp "$(id -gn)" /dev/kvm
 sudo chmod g+rw /dev/kvm

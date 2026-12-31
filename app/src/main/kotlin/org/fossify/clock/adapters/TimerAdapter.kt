@@ -18,8 +18,11 @@ import org.fossify.clock.extensions.config
 import org.fossify.clock.extensions.getFormattedDuration
 import org.fossify.clock.extensions.hideTimerNotification
 import org.fossify.clock.extensions.secondsToMillis
+import org.fossify.clock.extensions.timerHelper
 import org.fossify.clock.helpers.applyDpadFocusHighlight
+import org.fossify.clock.helpers.bindClockPressIdentity
 import org.fossify.clock.helpers.applyClockCard
+import org.fossify.clock.helpers.applyClockState
 import org.fossify.clock.helpers.dpadPopupMenu
 import org.fossify.clock.models.Timer
 import org.fossify.clock.views.DpadSwitchDrawable
@@ -61,6 +64,7 @@ class TimerAdapter(
 
     private var startReorderDragListener: StartReorderDragListener
     private val timerArrowPress = TimerArrowPress()
+    private val toggleInFlight = mutableSetOf<Int>()
 
     fun cancelKeyPress() = timerArrowPress.cancel()
 
@@ -144,7 +148,7 @@ class TimerAdapter(
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        holder.itemView.setTag(R.id.dpad_press_binding, Any())
+        holder.itemView.bindClockPressIdentity(getItem(position).id)
         holder.bindView(
             item = getItem(position),
             allowSingleClick = true,
@@ -154,43 +158,28 @@ class TimerAdapter(
         }
         bindViewHolder(holder)
 
-        // keypad: OK (also held) shows the timer's actions, left / right stop / start it; no touch selection mode
-        holder.itemView.setOnClickListener {
-            currentTimer(holder)?.let { showTimerActions(holder.itemView, it) }
+        // OK changes the timer's run state directly, without opening a menu.
+        val boundId = getItem(position).id
+        fun toggleBoundTimer() {
+            currentTimer(holder)?.takeIf { it.id == boundId }?.let(::toggleTimer)
         }
-        holder.itemView.setOnLongClickListener(null)
-        holder.itemView.isLongClickable = false
+        holder.itemView.setOnClickListener { toggleBoundTimer() }
+        holder.itemView.setOnLongClickListener { toggleBoundTimer(); true }
     }
 
     private fun currentTimer(holder: ViewHolder) = holder.bindingAdapterPosition.takeIf { it != RecyclerView.NO_POSITION }?.let(::getItem)
 
     private fun isResetPossible(timer: Timer) = timer.state is Running || timer.state is Paused || timer.state is Finished
 
-    /** Right starts the timer, left pauses a running one or silences and resets a finished one. */
-    private fun setTimerRunning(timer: Timer, start: Boolean) {
-        when {
-            start && timer.state !is Running -> toggleTimer(timer)
-            !start && timer.state is Running -> toggleTimer(timer)
-            !start && timer.state is Finished -> resetTimer(timer)
-        }
+    fun timerAt(position: Int): Timer? = currentList.getOrNull(position)
+
+    fun resetSelectedTimer(timer: Timer) {
+        currentList.firstOrNull { it.id == timer.id }?.takeIf(::isResetPossible)?.let(::resetTimer)
     }
 
-    /** OK on a timer: edit, reset (when it was started), delete. */
-    private fun showTimerActions(itemView: View, timer: Timer) {
-        val actions = ArrayList<Pair<Int, () -> Unit>>()
-        actions += org.fossify.commons.R.string.edit to { onItemClick(timer) }
-        if (isResetPossible(timer)) {
-            actions += R.string.dpad_reset to { resetTimer(timer) }
-        }
-        actions += org.fossify.commons.R.string.delete to { ConfirmationDialog(activity) { deleteTimer(timer) } }
-
-        activity.dpadPopupMenu(itemView).apply {
-            actions.forEachIndexed { index, (title, _) -> menu.add(0, index, index, title) }
-            setOnMenuItemClickListener {
-                actions[it.itemId].second()
-                true
-            }
-            show()
+    fun confirmDeleteSelectedTimer(timer: Timer) {
+        ConfirmationDialog(activity) {
+            currentList.firstOrNull { it.id == timer.id }?.let(::deleteTimer)
         }
     }
 
@@ -210,26 +199,6 @@ class TimerAdapter(
             timerFrame.isSelected = isSelected
             timerFrame.applyClockCard()
             timerFrame.applyDpadFocusHighlight()
-            // like an alarm: right starts the timer, left stops it (pauses it, or silences and resets a finished one)
-            timerFrame.setOnKeyListener { _, keyCode, event ->
-                val start = when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> true
-                    KeyEvent.KEYCODE_DPAD_LEFT -> false
-                    else -> return@setOnKeyListener false
-                }
-                // on key up: starting may ask for the notification permission, a dialog opened during a key press
-                // gets no keys
-                val key = OkPressKey(keyCode, event.deviceId, event.downTime)
-                val selected = currentTimer(holder).takeIf { timerFrame.isFocused && timerFrame.hasWindowFocus() }
-                when {
-                    event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 ->
-                        timerArrowPress.down(key, selected?.id, event.isCanceled)
-                    event.action == KeyEvent.ACTION_UP &&
-                        timerArrowPress.release(key, selected?.id, event.isCanceled) ->
-                        selected?.let { setTimerRunning(it, start) }
-                }
-                true
-            }
             timerDragHandle.beVisibleIf(selectedKeys.isNotEmpty())
             timerDragHandle.applyColorFilter(textColor)
             timerDragHandle.setOnTouchListener { _, event ->
@@ -252,44 +221,48 @@ class TimerAdapter(
                 is Running -> timer.state.tick.getFormattedDuration()
             }
 
-            timerState.setImageDrawable(
-                DpadSwitchDrawable(
-                    isOn = timer.state is Running,
-                    onColor = properPrimaryColor,
-                    offColor = textColor.adjustAlpha(activity.dpadOffAlpha()),
-                    knobColor = if (timer.state is Running) properPrimaryColor.getContrastColor() else backgroundColor,
-                    density = resources.displayMetrics.density
-                )
-            )
+            val stateLabel = when (timer.state) {
+                is Idle -> R.string.dpad_clock_ready
+                is Running -> R.string.dpad_clock_running
+                is Paused -> R.string.dpad_clock_paused
+                is Finished -> R.string.dpad_clock_done
+            }
+            timerState.applyClockState(stateLabel, timer.state is Running)
+            timerState.contentDescription = activity.getString(stateLabel)
         }
     }
 
     private fun toggleTimer(timer: Timer) {
-        (activity as SimpleActivity).handleNotificationPermission { granted ->
-            if (granted) {
-                when (val state = timer.state) {
-                    is Idle -> EventBus.getDefault().post(
-                        TimerEvent.Start(timer.id!!, timer.seconds.secondsToMillis)
-                    )
-
-                    is Paused -> EventBus.getDefault().post(
-                        TimerEvent.Start(timer.id!!, state.tick)
-                    )
-
-                    is Running -> EventBus.getDefault().post(
-                        TimerEvent.Pause(timer.id!!, state.tick)
-                    )
-
-                    is Finished -> EventBus.getDefault().post(
-                        TimerEvent.Start(timer.id!!, timer.seconds.secondsToMillis)
-                    )
+        val id = timer.id ?: return
+        if (!toggleInFlight.add(id)) return
+        // A warm row may be one tick old on return from a different tab. Read
+        // only this selected record, not the whole list, before the command.
+        simpleActivity.timerHelper.readTimer(id) { result ->
+            simpleActivity.runOnUiThread {
+                val selected = result.getOrNull()
+                if (selected == null || selected.id != id || simpleActivity.isDestroyed) {
+                    toggleInFlight.remove(id)
+                    return@runOnUiThread
                 }
-            } else {
-                PermissionRequiredDialog(
-                    activity = activity,
-                    textId = org.fossify.commons.R.string.allow_notifications_reminders,
-                    positiveActionCallback = { activity.openNotificationSettings() }
-                )
+                when (val state = selected.state) {
+                    is Running -> {
+                        toggleInFlight.remove(id)
+                        EventBus.getDefault().post(TimerEvent.Pause(id, state.tick))
+                    }
+                    else -> simpleActivity.handleNotificationPermission { granted ->
+                        toggleInFlight.remove(id)
+                        if (granted && !simpleActivity.isDestroyed) {
+                            val duration = if (state is Paused) state.tick else selected.seconds.secondsToMillis
+                            EventBus.getDefault().post(TimerEvent.Start(id, duration))
+                        } else if (!simpleActivity.isDestroyed) {
+                            PermissionRequiredDialog(
+                                activity = activity,
+                                textId = org.fossify.commons.R.string.allow_notifications_reminders,
+                                positiveActionCallback = { activity.openNotificationSettings() }
+                            )
+                        }
+                    }
+                }
             }
         }
     }

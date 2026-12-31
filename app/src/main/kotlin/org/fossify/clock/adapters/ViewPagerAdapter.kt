@@ -12,7 +12,7 @@ import org.fossify.clock.helpers.*
 import org.fossify.clock.interfaces.DpadScreen
 import org.fossify.commons.models.AlarmSound
 
-class ViewPagerAdapter(fm: FragmentManager) : FragmentStatePagerAdapter(fm) {
+class ViewPagerAdapter(fm: FragmentManager) : FragmentStatePagerAdapter(fm, FragmentStatePagerAdapter.BEHAVIOR_RESUME_ONLY_CURRENT_FRAGMENT) {
     private val fragments = HashMap<Int, Fragment>()
     private var queuedTimerId: Int? = null
 
