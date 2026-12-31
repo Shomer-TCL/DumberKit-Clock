@@ -377,8 +377,22 @@ def check_alarm():
           "--ei", "android.intent.extra.alarm.MINUTES", str(target.minute),
           "--es", "android.intent.extra.alarm.MESSAGE", "ShomerQAAlarm",
           "--ez", "android.intent.extra.alarm.SKIP_UI", "true")
+    # SET_ALARM is asynchronous and its helper finishes silently; launching a
+    # second Splash intent while the helper is finishing races the activity
+    # stack. Require the actual new summary at the expected scheduled local
+    # time on the resumed Clock before separately launching SHOW_ALARMS.
+    expected_12h = f"{target.hour % 12 or 12}:{target.minute:02d} {'AM' if target.hour < 12 else 'PM'}".lower()
+    expected_24h = f"{target.hour:02d}:{target.minute:02d}"
+    def scheduled_summary(ui):
+        return bool(resource(ui, "clock_time")) and any(
+            expected_12h in row.get("text", "").lower() or expected_24h in row.get("text", "")
+            for row in resource(ui, "clock_alarm")
+        )
+    wait_until("Silent alarm command finished and expected alarm is scheduled", scheduled_summary)
+    screenshot("clock-alarm-scheduled-summary")
     start("-a", "android.intent.action.SHOW_ALARMS", "-p", PACKAGE)
-    wait_until("Alarm tab loaded", lambda ui: resource(ui, "alarms_list"))
+    wait_until("Explicit SHOW_ALARMS opened Alarm tab after scheduler settled",
+               lambda ui: resource(ui, "alarms_list"))
     # The newly added row can be below the 240x320 viewport; traverse real
     # physical focus until the unique synthetic label is visible and focused.
     move_to("Synthetic alarm row", lambda ui: by_text(ui, "ShomerQAAlarm"))
