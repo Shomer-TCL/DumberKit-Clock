@@ -90,8 +90,8 @@ class ClockFragment : Fragment(), DpadScreen {
     }
 
     override fun focusFirst(): Boolean {
-        if (view == null || !binding.root.isShown) return false
-        if (!binding.timeZonesList.focusItem(0) { view === binding.root && binding.root.isShown }) {
+        if (view == null || !binding.root.isShown || (activity as? MainActivity)?.showingClock() != true) return false
+        if (!binding.timeZonesList.focusItem(0) { view === binding.root && binding.root.isShown && (activity as? MainActivity)?.showingClock() == true }) {
             binding.timeZonesAdd.root.requestFocusFromTouch()
         }
         return true

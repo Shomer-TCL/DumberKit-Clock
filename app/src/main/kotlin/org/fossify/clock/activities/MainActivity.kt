@@ -298,8 +298,8 @@ class MainActivity : SimpleActivity(), ShomerRecolored {
         if (!hasFocus) {
             cancelScreenInput()
             getCurrentScreen()?.cancelDpadPress()
-        } else if (currentFocus == null || currentFocus is NestedScrollView) {
-            binding.viewPager.requestFocus()
+        } else if (currentFocus == null || currentFocus is NestedScrollView || currentFocus === binding.viewPager) {
+            if (getCurrentScreen()?.focusFirst() != true) binding.viewPager.requestFocus()
         }
     }
 

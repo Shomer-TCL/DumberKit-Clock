@@ -341,6 +341,7 @@ def main():
     launcher()
     wait_until("Clock landing and tabs", lambda ui: resource(ui, "clock_time") and resource(ui, "tab_stopwatch") and resource(ui, "soft_next"))
     scoped_screenshot("clock-follow-system", "clock_time")
+    wait_until("Clock primary Add time zone action visible", lambda ui: by_text(ui, "Add time zone"))
     shell("cmd", "uimode", "night", "yes")
     time.sleep(1)
     scoped_screenshot("clock-follow-system-dark", "clock_time")
