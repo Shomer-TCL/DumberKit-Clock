@@ -20,3 +20,6 @@ exits; Options is anchored to the bottom footer; settings has Select and Back hi
 - Launch explicit Android alarms/timers actions and Stopwatch shortcut; preserve open timer identity.
 - Check theme pixel geometry and focus at 240 × 320, compare prior alarm/notification paths and
   exported backup compatibility. Never touch actual handset alarm or notification settings during CI.
+
+## Exact release-flavor gate
+CI assembles minified/shrunk FOSS release once, retains the original unsigned output and its aligned unsigned copy, validates every archive entry byte against a saved fingerprint, and signs a separate installation copy with a newly-generated disposable CI certificate. The test key is removed on exit. The test APK is checked again against the same fingerprint immediately before emulator installation. Production signing must use the verified aligned unsigned APK, not the CI test-signed APK. This workflow does not publish a release or request a production key.

@@ -47,9 +47,11 @@ for setting in window_animation_scale transition_animation_scale animator_durati
 done
 
 shopt -s nullglob
-apks=(app/build/outputs/apk/foss/debug/*.apk)
-(( ${#apks[@]} == 1 ))
-adb install -g "${apks[0]}"
+# The unsigned release was built and aligned exactly once. This is the same
+# payload, with a temporary run-local signature solely for emulator installation.
+test -s .ci-inputs/clock-release-test-signed.apk
+python3 tools/ci/verify-apk-payload.py .ci-inputs/clock-release-aligned-unsigned.apk .ci-inputs/clock-release-test-signed.apk --compare-manifest .ci-inputs/release-payload-sha256.json
+adb install -g .ci-inputs/clock-release-test-signed.apk
 # The clock screen redraws every second, so "uiautomator dump" never sees the idle second
 # it waits for and writes nothing. Build a small dumper that reads the screen through the
 # same uiautomator classes without that wait.

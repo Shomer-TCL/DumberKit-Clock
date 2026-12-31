@@ -61,10 +61,10 @@ jobs:
           key: shomer-deps-v2-${{ runner.os }}-${{ runner.arch }}-jdk17-gradle9.7.1-agp9.4.1-android-e2e-android-11-${{ hashFiles('**/*.gradle.kts', '**/*.gradle', '**/gradle.properties', '**/*.versions.toml', '**/gradle.lockfile', 'gradle/**', '.github/upstream-commit', 'patches/**') }}
           restore-keys: |
             shomer-deps-v2-${{ runner.os }}-${{ runner.arch }}-jdk17-gradle9.7.1-agp9.4.1-android-e2e-android-11-
-      - name: Build and run the FOSS debug unit tests
+      - name: Build unsigned minified FOSS release and run the FOSS host unit tests
         run: |
           sdkmanager 'platforms;android-36' 'platform-tools' 'build-tools;36.0.0'
-          bash .github/scripts/gradle-retry.sh --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3g :app:testFossDebugUnitTest :app:assembleFossDebug
+          bash .github/scripts/gradle-retry.sh --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3g :app:testFossDebugUnitTest :app:assembleFossRelease
       - name: Save pinned Android build tools
         if: github.event_name != 'pull_request' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/heads/shulem-')) && steps.shomer_sdk.outputs.cache-hit != 'true'
         continue-on-error: true
@@ -93,11 +93,10 @@ jobs:
           mkdir -p .ci-inputs "$RUNNER_TEMP/shomerdump"
           javac -source 11 -target 11 -nowarn -cp "$ANDROID_HOME/platforms/android-36/android.jar" -d "$RUNNER_TEMP/shomerdump" tools/ci/ShomerDump.java
           "$ANDROID_HOME/build-tools/36.0.0/d8" --min-api 30 --lib "$ANDROID_HOME/platforms/android-36/android.jar" --output .ci-inputs/shomerdump.jar "$RUNNER_TEMP/shomerdump/ShomerDump.class"
-          part0=(app/build/outputs/apk/foss/debug/*.apk)
+          part0=(app/build/outputs/apk/foss/release/*.apk)
           test "${#part0[@]}" -eq 1
-          part1=(.ci-inputs/shomerdump.jar)
-          test "${#part1[@]}" -eq 1
-          files=("${part0[0]}" "${part1[0]}")
+          bash tools/ci/prepare-release-test-apk.sh "${part0[0]}"
+          files=("${part0[0]}" .ci-inputs/clock-release-aligned-unsigned.apk .ci-inputs/clock-release-test-signed.apk .ci-inputs/release-payload-sha256.json .ci-inputs/test-signature.txt .ci-inputs/shomerdump.jar)
           out="$RUNNER_TEMP/shared-e2e-build"
           mkdir -p "$out"
           printf '%s\n' "$GITHUB_SHA" > "$out/commit.txt"
@@ -113,7 +112,7 @@ jobs:
           retention-days: 7
 
   native:
-    name: Android 11 / installed smoke
+    name: Android 11 / installed minified release smoke
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -148,6 +147,7 @@ jobs:
           test "$(cat "$out/commit.txt")" = "$GITHUB_SHA"
           tar -xf "$out/inputs.tar"
           sha256sum -c "$out/inputs.sha256"
+          python3 tools/ci/verify-apk-payload.py .ci-inputs/clock-release-aligned-unsigned.apk .ci-inputs/clock-release-test-signed.apk --compare-manifest .ci-inputs/release-payload-sha256.json
       - name: Free runner disk before restoring emulator image
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost "$AGENT_TOOLSDIRECTORY/CodeQL"; df -h /
       - name: Restore Android 11 system image
