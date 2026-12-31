@@ -322,8 +322,11 @@ def check_alarm():
           "--es", "android.intent.extra.alarm.MESSAGE", "ShomerQAAlarm",
           "--ez", "android.intent.extra.alarm.SKIP_UI", "true")
     start("-a", "android.intent.action.SHOW_ALARMS", "-p", PACKAGE)
-    wait_until("Synthetic alarm visible", lambda ui: by_text(ui, "ShomerQAAlarm"))
+    wait_until("Alarm tab loaded", lambda ui: resource(ui, "alarms_list"))
+    # The newly added row can be below the 240x320 viewport; traverse real
+    # physical focus until the unique synthetic label is visible and focused.
     move_to("Synthetic alarm row", lambda ui: by_text(ui, "ShomerQAAlarm"))
+    wait_until("Synthetic alarm visible after D-pad scroll", lambda ui: by_text(ui, "ShomerQAAlarm"))
     key("DPAD_RIGHT")
     time.sleep(0.6)
     alarm_dump = shell("dumpsys", "alarm")

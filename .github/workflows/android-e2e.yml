@@ -2,6 +2,17 @@ name: Android end-to-end checks
 
 on:
   workflow_dispatch:
+    inputs:
+      retest_run:
+        description: "Optional prior run ID with exact release artifact; skip rebuild and rerun native tests only"
+        type: string
+        required: false
+        default: ''
+      retest_unsigned_sha256:
+        description: "Required SHA-256 of the prior aligned unsigned release when retesting"
+        type: string
+        required: false
+        default: ''
   pull_request:
     branches: [main]
   push:
@@ -16,6 +27,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch' || inputs.retest_run == ''
     name: Shared build and host tests
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -114,6 +126,7 @@ jobs:
   native:
     name: Android 11 / installed minified release smoke
     needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.retest_run != '' && needs.build.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -136,17 +149,42 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Retrieve this run's exact APKs and fixtures
+      - name: Retrieve exact release APKs and fixtures
         env:
           GH_TOKEN: ${{ github.token }}
+          RETEST_RUN: ${{ inputs.retest_run }}
+          EXPECTED_UNSIGNED_SHA: ${{ inputs.retest_unsigned_sha256 }}
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/shared-e2e-build"
           mkdir -p "$out"
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name shared-e2e-build --dir "$out"
-          test "$(cat "$out/commit.txt")" = "$GITHUB_SHA"
+          artifact_run="$GITHUB_RUN_ID"
+          source_sha="$GITHUB_SHA"
+          if [[ -n "${RETEST_RUN:-}" ]]; then
+            [[ "$RETEST_RUN" =~ ^[0-9]+$ && "$EXPECTED_UNSIGNED_SHA" =~ ^[0-9a-f]{64}$ ]]
+            artifact_run="$RETEST_RUN"
+            source_sha="$(gh run view "$artifact_run" --repo "$GITHUB_REPOSITORY" --json headSha,status --jq 'select(.status=="completed")|.headSha')"
+            [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
+            git fetch --depth=1 origin "$source_sha"
+            # Retest permits only the black-box test driver and this workflow to
+            # change; every app, dependency, Gradle, and payload verifier file
+            # must be exactly the same as in the source of the prior APK.
+            while IFS= read -r changed; do
+              case "$changed" in
+                ''|tools/ci/android_smoke.py|.github/workflows/android-e2e.yml) ;;
+                *) echo "Retest rejected: application/build input changed: $changed" >&2; exit 1 ;;
+              esac
+            done < <(git diff --name-only "$source_sha" "$GITHUB_SHA")
+          fi
+          gh run download "$artifact_run" --repo "$GITHUB_REPOSITORY" --name shared-e2e-build --dir "$out"
+          test "$(cat "$out/commit.txt")" = "$source_sha"
           tar -xf "$out/inputs.tar"
           sha256sum -c "$out/inputs.sha256"
+          if [[ -n "${RETEST_RUN:-}" ]]; then
+            actual="$(sha256sum .ci-inputs/clock-release-aligned-unsigned.apk | cut -d ' ' -f1)"
+            test "$actual" = "$EXPECTED_UNSIGNED_SHA"
+          fi
+          printf 'QA checkout: %s\nAPK source: %s\nArtifact run: %s\n' "$GITHUB_SHA" "$source_sha" "$artifact_run"
           python3 tools/ci/verify-apk-payload.py .ci-inputs/clock-release-aligned-unsigned.apk .ci-inputs/clock-release-test-signed.apk --compare-manifest .ci-inputs/release-payload-sha256.json
       - name: Free runner disk before restoring emulator image
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost "$AGENT_TOOLSDIRECTORY/CodeQL"; df -h /
