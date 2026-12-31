@@ -447,6 +447,9 @@ def check_alarm():
           "--ei", "android.intent.extra.alarm.HOUR", str(target.hour),
           "--ei", "android.intent.extra.alarm.MINUTES", str(target.minute),
           "--es", "android.intent.extra.alarm.MESSAGE", "ShomerQAAlarm",
+          # A no-days platform request is deliberately one-shot and is deleted
+          # upon disable. Use a real recurring alarm for on/off/re-enable QA.
+          "--eia", "android.intent.extra.alarm.DAYS", "1,2,3,4,5,6,7",
           "--ez", "android.intent.extra.alarm.SKIP_UI", "true")
     # SET_ALARM is asynchronous and its helper finishes silently; launching a
     # second Splash intent while the helper is finishing races the activity
@@ -480,6 +483,13 @@ def check_alarm():
     key("DPAD_CENTER")
     wait_until("OK turns selected alarm OFF", lambda ui: focus_matches(ui, by_text(ui, "ShomerQAAlarm")) and footer(ui, "soft_center", "Turn on") and by_text(ui, "OFF"))
     key("DPAD_CENTER")
+    # Preserve the upstream first-time alarm warning; acknowledge it once if
+    # present, then require the original same-row ON state.
+    enabled_or_warning = wait_until("Enable succeeds or first-time alarm warning", lambda ui:
+        (focus_matches(ui, by_text(ui, "ShomerQAAlarm")) and footer(ui, "soft_center", "Turn off"))
+        or (by_text(ui, "OK") and resource(ui, "button1")))
+    if not footer(enabled_or_warning, "soft_center", "Turn off"):
+        choose_text("OK")
     wait_until("OK turns selected alarm back ON", lambda ui: focus_matches(ui, by_text(ui, "ShomerQAAlarm")) and footer(ui, "soft_center", "Turn off") and by_text(ui, "ON"))
     alarm_dump = shell("dumpsys", "alarm")
     assert PACKAGE in alarm_dump and "AlarmReceiver" in alarm_dump, "No Clock alarm receiver registration in AlarmManager state"
