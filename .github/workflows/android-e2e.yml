@@ -169,12 +169,13 @@ jobs:
             # Retest permits only the black-box test driver and this workflow to
             # change; every app, dependency, Gradle, and payload verifier file
             # must be exactly the same as in the source of the prior APK.
+            changed_files="$(git diff --name-only "$source_sha" "$GITHUB_SHA")"
             while IFS= read -r changed; do
               case "$changed" in
                 ''|tools/ci/android_smoke.py|.github/workflows/android-e2e.yml) ;;
                 *) echo "Retest rejected: application/build input changed: $changed" >&2; exit 1 ;;
               esac
-            done < <(git diff --name-only "$source_sha" "$GITHUB_SHA")
+            done <<< "$changed_files"
           fi
           gh run download "$artifact_run" --repo "$GITHUB_REPOSITORY" --name shared-e2e-build --dir "$out"
           test "$(cat "$out/commit.txt")" = "$source_sha"
