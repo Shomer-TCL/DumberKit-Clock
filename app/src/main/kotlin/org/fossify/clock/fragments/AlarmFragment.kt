@@ -261,15 +261,24 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
             val position = alarms.indexOfFirst { it.id == id }
             if (position < 0) return
             if (screen.root.hasWindowFocus()) {
-                if (focusedAlarm()?.id != id) {
-                    screen.alarmsList.focusItem(position) {
-                        owns() && screen.root.hasWindowFocus() && alarms.getOrNull(position)?.id == id
-                    }
+                if (focusedAlarm()?.id == id) {
+                    (activity as? MainActivity)?.refreshFooter()
+                    return
                 }
-                (activity as? MainActivity)?.refreshFooter()
-            } else if (attempts > 0) {
-                screen.alarmsList.postDelayed({ restore(attempts - 1) }, 50L)
+                val holder = screen.alarmsList.findViewHolderForAdapterPosition(position)
+                if (holder?.itemId == id.toLong()) {
+                    holder.itemView.requestFocusFromTouch()
+                } else {
+                    screen.alarmsList.scrollToPosition(position)
+                }
+                if (focusedAlarm()?.id == id) {
+                    (activity as? MainActivity)?.refreshFooter()
+                    return
+                }
             }
+            // RequestFocus can fail during an in-progress layout; retry the
+            // specific stable ID only (not an unrelated position or new screen).
+            if (attempts > 0) screen.alarmsList.postDelayed({ restore(attempts - 1) }, 50L)
         }
         screen.alarmsList.post { restore(30) }
     }
