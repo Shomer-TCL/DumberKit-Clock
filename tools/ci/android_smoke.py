@@ -1,5 +1,9 @@
 """Black-box Android 11 smoke on the ephemeral CI device, not a handset."""
 import os
+import datetime
+import struct
+import zlib
+from pathlib import Path
 import re
 import subprocess
 import time
@@ -100,10 +104,251 @@ def elapsed(nodes):
     return rows[0].get("text", "") if rows else ""
 
 
+SCREENS = Path(os.environ.get("RUNNER_TEMP", ".")) / "clock-screens"
+
+
+def screenshot(name):
+    SCREENS.mkdir(parents=True, exist_ok=True)
+    with (SCREENS / (name + ".png")).open("wb") as out:
+        subprocess.run(("adb", "exec-out", "screencap", "-p"), stdout=out, check=True, timeout=20)
+
+
+def assert_screenshot_palette(name, expected):
+    # Standard PNG decoder for 8-bit, non-interlaced Android screencap RGB(A) output.
+    png = (SCREENS / (name + ".png")).read_bytes()
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    cursor, payload = 8, bytearray()
+    while cursor < len(png):
+        size = struct.unpack_from(">I", png, cursor)[0]
+        tag = png[cursor + 4:cursor + 8]
+        data = png[cursor + 8:cursor + 8 + size]
+        if tag == b"IHDR":
+            width, height, depth, kind, _, _, interlace = struct.unpack(">IIBBBBB", data)
+            assert (width, height) == (240, 320) and depth == 8 and kind in (2, 6) and interlace == 0
+            bpp = 3 if kind == 2 else 4
+        elif tag == b"IDAT":
+            payload.extend(data)
+        cursor += size + 12
+    raw = zlib.decompress(payload)
+    stride = width * bpp
+    prior = bytearray(stride)
+    offset = count = 0
+    for _ in range(height):
+        filter_id = raw[offset]
+        row = bytearray(raw[offset + 1:offset + stride + 1])
+        offset += stride + 1
+        for pos in range(stride):
+            left = row[pos - bpp] if pos >= bpp else 0
+            up = prior[pos]
+            upper_left = prior[pos - bpp] if pos >= bpp else 0
+            if filter_id == 1:
+                row[pos] = (row[pos] + left) % 256
+            elif filter_id == 2:
+                row[pos] = (row[pos] + up) % 256
+            elif filter_id == 3:
+                row[pos] = (row[pos] + (left + up) // 2) % 256
+            elif filter_id == 4:
+                p = left + up - upper_left
+                pa, pb, pc = abs(p-left), abs(p-up), abs(p-upper_left)
+                predictor = left if pa <= pb and pa <= pc else up if pb <= pc else upper_left
+                row[pos] = (row[pos] + predictor) % 256
+            else:
+                assert filter_id == 0
+        count += sum(tuple(row[i:i+3]) == expected for i in range(0, stride, bpp))
+        prior = row
+    assert count > 1000, (name, expected, count)
+    print("Palette verified", name, expected, count)
+
+
+
+def by_text(nodes, text):
+    return [node for node in nodes if node.get("text", "").strip().lower() == text.lower()]
+
+
+def rect(node):
+    coords = tuple(map(int, re.findall(r"-?\d+", node.get("bounds", ""))))
+    return coords if len(coords) == 4 else (0, 0, 0, 0)
+
+
+def contains(outer, inner):
+    a, b, c, d = rect(outer)
+    e, f, g, h = rect(inner)
+    return c > a and d > b and a <= e < g <= c and b <= f < h <= d
+
+
+def focus_matches(nodes, targets):
+    return any(
+        (node.get("focused") == "true" or node.get("selected") == "true")
+        and (node in targets or any(contains(node, target) and rect(node)[3] - rect(node)[1] <= 80 for target in targets))
+        for node in nodes
+    )
+
+
+def move_to(what, selector, limit=18):
+    # Traverse actual focus, not coordinate taps; reverse if already below the target.
+    for direction in ("DPAD_DOWN", "DPAD_UP"):
+        for _ in range(limit):
+            nodes = snapshot()
+            if focus_matches(nodes, selector(nodes)):
+                return
+            key(direction)
+            time.sleep(0.08)
+    raise AssertionError("Cannot reach focus: " + what)
+
+
+def choose_text(text):
+    move_to(text, lambda nodes: by_text(nodes, text))
+    key("DPAD_CENTER")
+
+
+def choose_id(name):
+    move_to(name, lambda nodes: resource(nodes, name))
+    key("DPAD_CENTER")
+
+
+def menu(text):
+    key("SOFT_LEFT")
+    wait_until("Options menu: " + text, lambda ui: by_text(ui, text))
+    choose_text(text)
+
+
+def scoped_screenshot(name, marker):
+    nodes = wait_until(name, lambda ui: resource(ui, marker))
+    for target in resource(nodes, marker):
+        l, t, r, b = rect(target)
+        assert 0 <= l < r <= 240 and 0 <= t < b <= 320, (name, target)
+    screenshot(name)
+
+
+def check_timer_presets():
+    key("4")
+    wait_until("Timer page", lambda ui: resource(ui, "timers_list") or resource(ui, "timers_placeholder"))
+    before = len(resource(snapshot(), "timer_time"))
+    menu("Timer presets")
+    wait_until("Preset choices", lambda ui: by_text(ui, "1 min") and by_text(ui, "60 min"))
+    choose_text("1 min")
+    draft = wait_until("Normal editable preset", lambda ui: resource(ui, "edit_timer_initial_time"))
+    preset = resource(draft, "edit_timer_initial_time")[0]["text"]
+    assert re.search(r"(^|:)0?1:00$", preset), preset
+    screenshot("timer-preset-edit")
+    key("BACK")
+    wait_until("Canceled preset", lambda ui: not resource(ui, "edit_timer_initial_time") and resource(ui, "timers_list"))
+    assert len(resource(snapshot(), "timer_time")) == before, "Canceled preset created a timer"
+    # Make a separate actual timer through the ordinary platform entry point, on this isolated device.
+    start("-a", "android.intent.action.SET_TIMER", "-p", PACKAGE,
+          "--ei", "android.intent.extra.alarm.LENGTH", "8",
+          "--es", "android.intent.extra.alarm.MESSAGE", "ShomerQATimer",
+          "--ez", "android.intent.extra.alarm.SKIP_UI", "true")
+    wait_until("Synthetic timer created", lambda ui: by_text(ui, "ShomerQATimer") or resource(ui, "timer_finished_time") or resource(ui, "timer_time"))
+    # The documented SET_TIMER skip-UI path must start an 8-second timer; observe actual expiry.
+    # Exact system alert UI may differ based on permission; retain notification evidence as fallback.
+    deadline = time.monotonic() + 20
+    completed = False
+    while time.monotonic() < deadline:
+        ui = snapshot()
+        notifications = shell("dumpsys", "notification")
+        if resource(ui, "timer_finished_time") or (
+            "clock.finished.timer" in notifications and PACKAGE in notifications
+        ):
+            completed = True
+            screenshot("timer-finished")
+            break
+        time.sleep(1)
+    assert completed, "Synthetic timer did not produce completion evidence"
+    if resource(snapshot(), "timer_finished_time"):
+        key("DPAD_RIGHT")
+    else:
+        key("BACK")
+
+
+def choose_shomer_theme(name):
+    key("1")
+    menu("Settings")
+    choose_id("settings_color_customization_holder")
+    wait_until("Color customization", lambda ui: resource(ui, "customization_theme_holder"))
+    choose_id("customization_theme_holder")
+    wait_until("Available Shomer looks", lambda ui: by_text(ui, "Shomer Light") and by_text(ui, "Shomer Dark"))
+    choose_text(name)
+    choose_id("dpad_save_row_holder")
+    wait_until("Returned from saved theme", lambda ui: resource(ui, "settings_softkeys") or resource(ui, "clock_time"))
+    if resource(snapshot(), "settings_softkeys"):
+        key("BACK")
+    wait_until("Clock after theme selection", lambda ui: resource(ui, "clock_time"))
+
+
+def check_explicit_themes():
+    choose_shomer_theme("Shomer Dark")
+    scoped_screenshot("clock-explicit-dark", "clock_time")
+    assert_screenshot_palette("clock-explicit-dark", (0x0b, 0x0e, 0x13))
+    choose_shomer_theme("Shomer Light")
+    scoped_screenshot("clock-explicit-light", "clock_time")
+    assert_screenshot_palette("clock-explicit-light", (0xe2, 0xec, 0xf7))
+    choose_shomer_theme("Follow system")
+
+
+
+def check_settings_tab_preference():
+    key("1")
+    menu("Settings")
+    scoped_screenshot("settings-light-or-system", "settings_softkeys")
+    choose_id("settings_default_tab_holder")
+    wait_until("Start tab choices", lambda ui: by_text(ui, "Timer"))
+    choose_text("Timer")
+    wait_until("Timer preference saved", lambda ui: any(n.get("text") == "Timer" for n in resource(ui, "settings_default_tab")))
+    key("BACK")
+    shell("am", "force-stop", PACKAGE)
+    launcher()
+    wait_until("Saved Timer startup", lambda ui: resource(ui, "timers_list") or resource(ui, "timers_placeholder"))
+    menu("Settings")
+    choose_id("settings_default_tab_holder")
+    choose_text("Clock")
+    key("BACK")
+    shell("am", "force-stop", PACKAGE)
+    launcher()
+    wait_until("Restored Clock startup", lambda ui: resource(ui, "clock_time"))
+
+
+def check_alarm():
+    # Future synthetic alarm, deliberately far enough not to ring while testing.
+    now = datetime.datetime.fromtimestamp(int(shell("date", "+%s")), tz=datetime.timezone.utc)
+    offset = shell("date", "+%z")
+    if re.fullmatch(r"[+-]\d{4}", offset):
+        shift = (int(offset[1:3]) * 60 + int(offset[3:])) * (-1 if offset[0] == "-" else 1)
+        now += datetime.timedelta(minutes=shift)
+    target = (now + datetime.timedelta(minutes=20))
+    start("-a", "android.intent.action.SET_ALARM", "-p", PACKAGE,
+          "--ei", "android.intent.extra.alarm.HOUR", str(target.hour),
+          "--ei", "android.intent.extra.alarm.MINUTES", str(target.minute),
+          "--es", "android.intent.extra.alarm.MESSAGE", "ShomerQAAlarm",
+          "--ez", "android.intent.extra.alarm.SKIP_UI", "true")
+    start("-a", "android.intent.action.SHOW_ALARMS", "-p", PACKAGE)
+    wait_until("Synthetic alarm visible", lambda ui: by_text(ui, "ShomerQAAlarm"))
+    move_to("Synthetic alarm row", lambda ui: by_text(ui, "ShomerQAAlarm"))
+    key("DPAD_RIGHT")
+    time.sleep(0.6)
+    alarm_dump = shell("dumpsys", "alarm")
+    assert PACKAGE in alarm_dump and "AlarmReceiver" in alarm_dump, "No Clock alarm receiver registration in AlarmManager state"
+    screenshot("alarm-scheduled")
+    key("DPAD_LEFT")
+    # Verify Clock summary survives returning to the clock, without altering any real device.
+    key("1")
+    wait_until("Clock summary", lambda ui: resource(ui, "clock_alarm"))
+
+
+
 def main():
     assert_installed()
     launcher()
     wait_until("Clock landing and tabs", lambda ui: resource(ui, "clock_time") and resource(ui, "tab_stopwatch") and resource(ui, "soft_next"))
+    scoped_screenshot("clock-follow-system", "clock_time")
+    shell("cmd", "uimode", "night", "yes")
+    time.sleep(1)
+    scoped_screenshot("clock-follow-system-dark", "clock_time")
+    assert_screenshot_palette("clock-follow-system-dark", (0x0b, 0x0e, 0x13))
+    shell("cmd", "uimode", "night", "no")
+    time.sleep(1)
+    scoped_screenshot("clock-follow-system-light", "clock_time")
+    assert_screenshot_palette("clock-follow-system-light", (0xe2, 0xec, 0xf7))
     key("SOFT_RIGHT")
     wait_until("Alarm tab", lambda ui: resource(ui, "alarms_list") or resource(ui, "alarms_placeholder") or resource(ui, "alarms_add"))
     key("4")
@@ -125,9 +370,19 @@ def main():
     elapsed_at_pause = elapsed(paused)
     time.sleep(1)
     assert elapsed(snapshot()) == elapsed_at_pause, "Stopwatch did not remain paused"
+    menu("Lap summary")
+    summary = wait_until("Completed lap statistics", lambda ui: any(
+        "Completed laps: 1" in n.get("text", "") and "Best:" in n.get("text", "") and "Average:" in n.get("text", "")
+        for n in ui))
+    screenshot("stopwatch-lap-summary")
+    key("BACK")
     key("DPAD_LEFT")
     wait_until("reset time and cleared laps", lambda ui: elapsed(ui) == initial and not resource(ui, "lap_order"))
-    print("PASS: installed Clock, opened Stopwatch, started, recorded a lap, paused, and reset with D-pad")
+    check_settings_tab_preference()
+    check_explicit_themes()
+    check_alarm()
+    check_timer_presets()
+    print("PASS: Clock landing, tab/softkey navigation, system theme changes, stopwatch completed lap summary, persisted startup preference, synthetic alarm and timer presets")
 
 
 if __name__ == "__main__":

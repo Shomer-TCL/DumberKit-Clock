@@ -95,7 +95,7 @@ class TimerFragment : Fragment(), DpadScreen {
             val minutes = it as? Int ?: return@RadioGroupDialog
             val presetSeconds = clockTimerPresetSeconds(minutes) ?: return@RadioGroupDialog
             if (activity !== owner || view !== screen) return@RadioGroupDialog
-            openEditTimer(owner.createNewTimer().apply { seconds = presetSeconds })
+            openEditTimer(owner.createNewTimer().apply { seconds = presetSeconds }, keepPrefill = true)
         }
     }
 
@@ -141,7 +141,7 @@ class TimerFragment : Fragment(), DpadScreen {
                 simpleActivity = requireActivity() as SimpleActivity,
                 recyclerView = binding.timersList,
                 onRefresh = ::refreshTimers,
-                onItemClick = ::openEditTimer
+                onItemClick = { openEditTimer(it) }
             )
             binding.timersList.adapter = timerAdapter
         }
@@ -249,13 +249,14 @@ class TimerFragment : Fragment(), DpadScreen {
         if (timerId > 0 && view != null) refreshTimers()
     }
 
-    private fun openEditTimer(timer: Timer) {
+    private fun openEditTimer(timer: Timer, keepPrefill: Boolean = false) {
         val safeActivity = activity as? SimpleActivity ?: return
         val owner = Any()
         editorOwner = owner
         currentEditAlarmDialog = EditTimerDialog(
             safeActivity,
             timer,
+            keepPrefill = keepPrefill,
             onCancel = {
                 if (editorOwner === owner) {
                     editorOwner = null
