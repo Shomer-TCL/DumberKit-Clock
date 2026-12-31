@@ -194,28 +194,18 @@ def focus_matches(nodes, targets):
     )
 
 
-def move_to(what, selector, limit=20):
-    # Navigate with physical focus. Use visible row geometry to choose direction;
-    # reverse only at a real scroll/focus boundary instead of blindly pressing
-    # Down 18 times and Up 18 times for every menu.
-    direction = "DPAD_DOWN"
-    previous = None
-    for _ in range(limit):
-        nodes = snapshot()
-        targets = selector(nodes)
-        if focus_matches(nodes, targets):
-            return
-        focused = next((n for n in nodes if n.get("focused") == "true" and rect(n)[3] > rect(n)[1]), None)
-        if focused and targets:
-            target_y = (rect(targets[0])[1] + rect(targets[0])[3]) // 2
-            focus_y = (rect(focused)[1] + rect(focused)[3]) // 2
-            direction = "DPAD_UP" if target_y < focus_y else "DPAD_DOWN"
-        signature = (rect(focused) if focused else None, tuple((n.get("resource-id"), n.get("text"), n.get("bounds")) for n in nodes))
-        if signature == previous:
-            direction = "DPAD_UP" if direction == "DPAD_DOWN" else "DPAD_DOWN"
-        previous = signature
-        key(direction)
-        time.sleep(0.06)
+def move_to(what, selector, limit=18):
+    # Popup focus may be reported as the list container rather than its selected
+    # row. Traverse the actual keys monotonically in each direction; stop at the
+    # target. Geometry-based direction changes can oscillate within a popup.
+    for direction in ("DPAD_DOWN", "DPAD_UP"):
+        for _ in range(limit):
+            nodes = snapshot()
+            if focus_matches(nodes, selector(nodes)):
+                return
+            key(direction)
+            time.sleep(0.08)
+    screenshot("focus-navigation-failure")
     raise AssertionError("Cannot reach focus: " + what)
 
 
