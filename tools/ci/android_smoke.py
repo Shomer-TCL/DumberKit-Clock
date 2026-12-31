@@ -6,6 +6,7 @@ import zlib
 from pathlib import Path
 import re
 import subprocess
+import traceback
 import time
 import xml.etree.ElementTree as ET
 
@@ -25,6 +26,15 @@ def shell(*args):
 def start(*args):
     output = shell("am", "start", "-W", *args)
     assert "Status: ok" in output and "Error:" not in output, output
+
+
+def start_silent_platform_command(*args):
+    # SKIP_UI resolves to an Activity that may finish without drawing a window.
+    # Android's -W draw-wait can then hang, even after the command was delivered.
+    # Observe actual uniquely labeled state/expiry instead of a draw-wait result.
+    assert "--ez" in args and "android.intent.extra.alarm.SKIP_UI" in args and "true" in args
+    output = shell("am", "start", *args)
+    assert "Starting: Intent" in output and "Error:" not in output and "Exception" not in output, output
 
 
 def key(name):
@@ -258,7 +268,7 @@ def check_timer_presets():
     wait_until("Canceled preset", lambda ui: not resource(ui, "edit_timer_initial_time") and resource(ui, "timers_list"))
     assert len(resource(snapshot(), "timer_time")) == before, "Canceled one-minute preset created a timer"
     # Make a separate actual timer through the ordinary platform entry point, on this isolated device.
-    start("-a", "android.intent.action.SET_TIMER", "-p", PACKAGE,
+    start_silent_platform_command("-a", "android.intent.action.SET_TIMER", "-p", PACKAGE,
           "--ei", "android.intent.extra.alarm.LENGTH", "8",
           "--es", "android.intent.extra.alarm.MESSAGE", "ShomerQATimer",
           "--ez", "android.intent.extra.alarm.SKIP_UI", "true")
@@ -362,7 +372,7 @@ def check_alarm():
         shift = (int(offset[1:3]) * 60 + int(offset[3:])) * (-1 if offset[0] == "-" else 1)
         now += datetime.timedelta(minutes=shift)
     target = (now + datetime.timedelta(minutes=20))
-    start("-a", "android.intent.action.SET_ALARM", "-p", PACKAGE,
+    start_silent_platform_command("-a", "android.intent.action.SET_ALARM", "-p", PACKAGE,
           "--ei", "android.intent.extra.alarm.HOUR", str(target.hour),
           "--ei", "android.intent.extra.alarm.MINUTES", str(target.minute),
           "--es", "android.intent.extra.alarm.MESSAGE", "ShomerQAAlarm",
@@ -451,5 +461,51 @@ def main():
     print("PASS: Clock landing, tab/softkey navigation, system theme changes, stopwatch completed lap summary, persisted startup preference, synthetic alarm and timer presets")
 
 
+def timer_only():
+    """Independent first-run timer fixture; full journey starts with fresh app state."""
+    global SCREENS
+    previous = SCREENS
+    SCREENS = previous / "timer-only"
+    try:
+        assert_installed()
+        launcher()
+        wait_until("Independent timer fixture fresh Clock landing", lambda ui: resource(ui, "clock_time"))
+        check_timer_presets()
+        print("PASS: independent fresh timer-only fixture")
+    finally:
+        SCREENS = previous
+
+
+def reset_isolated_fixture():
+    assert os.environ.get("ANDROID_SERIAL") == "emulator-5554"
+    assert shell("getprop", "ro.kernel.qemu") == "1", "Refuse to reset non-emulator data"
+    assert "shomer-e2e" in adb("emu", "avd", "name"), "Refuse to reset a non-CI AVD"
+    exact_apk = Path(".ci-inputs/clock-release-test-signed.apk")
+    assert exact_apk.is_file(), "Missing already-verified release test APK"
+    shell("am", "force-stop", PACKAGE)
+    assert "Success" in shell("pm", "clear", PACKAGE), "Could not reset isolated CI app state"
+    install_result = subprocess.check_output(("adb", "install", "-r", "-g", str(exact_apk)), text=True, timeout=90)
+    assert "Success" in install_result, install_result
+    print("Fresh isolated app state restored using the exact same tested release APK (no rebuild)")
+
+
+def both_journeys():
+    failures = []
+    try:
+        timer_only()
+    except Exception as error:
+        traceback.print_exc()
+        failures.append(f"independent timer fixture: {error}")
+    reset_isolated_fixture()
+    try:
+        main()
+    except Exception as error:
+        traceback.print_exc()
+        failures.append(f"full journey: {error}")
+    if failures:
+        raise SystemExit("Native Clock failures: " + " | ".join(failures))
+    print("PASS: both isolated native Clock journeys")
+
+
 if __name__ == "__main__":
-    main()
+    both_journeys()
