@@ -221,7 +221,11 @@ def choose_id(name):
 
 def menu(text):
     key("SOFT_LEFT")
-    wait_until("Options menu: " + text, lambda ui: by_text(ui, text))
+    # Options can have more entries than the 240x320 viewport. Wait for the
+    # popup row resource, not the destination label which may be below-fold.
+    wait_until("Options popup opened", lambda ui: any(
+        n.get("resource-id", "").endswith(":id/title") and n.get("text") for n in ui
+    ))
     choose_text(text)
 
 
@@ -536,6 +540,10 @@ def main():
     paused = wait_until("paused elapsed time and saved lap", lambda ui: (
         bool(elapsed(ui)) and elapsed(ui) != initial and resource(ui, "lap_order")
     ))
+    headings = [resource(paused, "stopwatch_sorting_indicator_" + str(i)) for i in (1, 2, 3)]
+    assert all(len(items) == 1 and rect(items[0])[3] - rect(items[0])[1] >= 16 for items in headings), headings
+    assert [items[0].get("text", "").split()[0] for items in headings] == ["#", "Lap", "Total"], headings
+    assert all(items[0].get("focused") != "true" for items in headings), "Sort headings must not steal global keypad focus"
     lap_rows = resource(paused, "lap_order")
     assert len(lap_rows) >= 2, "Completed and live lap rows must both fit on the compact screen"
     elapsed_at_pause = elapsed(paused)

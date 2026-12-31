@@ -2,9 +2,7 @@ package org.fossify.clock.fragments
 
 import android.view.KeyEvent
 import org.fossify.clock.interfaces.DpadScreen
-import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.Matrix
 import android.os.Bundle
 import android.os.SystemClock
 import org.fossify.clock.helpers.applyClockCard
@@ -37,10 +35,8 @@ import org.fossify.clock.helpers.showClockSummaryDialog
 import org.fossify.clock.helpers.completedLapSummary
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beGone
-import org.fossify.commons.extensions.beInvisibleIf
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.flipBit
-import org.fossify.commons.extensions.getColoredBitmap
 import org.fossify.commons.extensions.getColoredDrawableWithColor
 import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperPrimaryColor
@@ -101,7 +97,10 @@ class StopwatchFragment : Fragment(), DpadScreen {
             }
 
             // keys only (see onDpadKey): nothing here takes the focus
-            listOf(stopwatchTime, stopwatchPlayPause, stopwatchReset, stopwatchLap).forEach { it.isFocusable = false }
+            listOf(
+                stopwatchTime, stopwatchPlayPause, stopwatchReset, stopwatchLap,
+                stopwatchSortingIndicator1, stopwatchSortingIndicator2, stopwatchSortingIndicator3
+            ).forEach { it.isFocusable = false }
 
             stopwatchAdapter = StopwatchAdapter(
                 activity = activity as SimpleActivity,
@@ -346,28 +345,20 @@ class StopwatchFragment : Fragment(), DpadScreen {
     }
 
     private fun updateSortingIndicators(sorting: Int) {
-        var bitmap = requireContext().resources.getColoredBitmap(
-            resourceId = R.drawable.ic_sorting_triangle_vector,
-            newColor = requireContext().getProperPrimaryColor()
-        )
+        val ctx = requireContext()
+        val primary = ctx.getProperPrimaryColor()
+        val textColor = ctx.getProperTextColor()
+        val arrow = if (sorting and SORT_DESCENDING != 0) " ↓" else " ↑"
         binding.apply {
-            stopwatchSortingIndicator1.beInvisibleIf(sorting and SORT_BY_LAP == 0)
-            stopwatchSortingIndicator2.beInvisibleIf(sorting and SORT_BY_LAP_TIME == 0)
-            stopwatchSortingIndicator3.beInvisibleIf(sorting and SORT_BY_TOTAL_TIME == 0)
-
-            val activeIndicator = when {
-                sorting and SORT_BY_LAP != 0 -> stopwatchSortingIndicator1
-                sorting and SORT_BY_LAP_TIME != 0 -> stopwatchSortingIndicator2
-                else -> stopwatchSortingIndicator3
+            listOf(
+                Triple(stopwatchSortingIndicator1, R.string.dpad_clock_lap_number, SORT_BY_LAP),
+                Triple(stopwatchSortingIndicator2, R.string.dpad_clock_lap_time_heading, SORT_BY_LAP_TIME),
+                Triple(stopwatchSortingIndicator3, R.string.dpad_clock_total_heading, SORT_BY_TOTAL_TIME)
+            ).forEach { (heading, label, sort) ->
+                val selected = sorting and sort != 0
+                heading.text = getString(label) + if (selected) arrow else ""
+                heading.setTextColor(if (selected) primary else textColor)
             }
-
-            if (sorting and SORT_DESCENDING == 0) {
-                val matrix = Matrix()
-                matrix.postScale(1f, -1f)
-                bitmap =
-                    Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-            }
-            activeIndicator.setImageBitmap(bitmap)
         }
     }
 
