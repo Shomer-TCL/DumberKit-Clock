@@ -363,7 +363,9 @@ def main():
     time.sleep(2)
     key("DPAD_RIGHT")
     time.sleep(0.25)
+    screenshot("stopwatch-after-record-lap")
     key("DPAD_CENTER")
+    screenshot("stopwatch-after-pause")
     paused = wait_until("paused elapsed time and saved lap", lambda ui: (
         bool(elapsed(ui)) and elapsed(ui) != initial and resource(ui, "lap_order")
     ))
