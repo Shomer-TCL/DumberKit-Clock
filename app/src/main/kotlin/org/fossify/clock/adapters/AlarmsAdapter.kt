@@ -20,6 +20,7 @@ import org.fossify.clock.extensions.getFormattedTime
 import org.fossify.clock.extensions.updateWidgets
 import org.fossify.clock.helpers.applyDpadFocusHighlight
 import org.fossify.clock.helpers.bindClockPressIdentity
+import org.fossify.clock.fragments.isAlarmStateOnlyChange
 import org.fossify.clock.helpers.applyClockCard
 import org.fossify.clock.helpers.applyClockState
 import org.fossify.clock.helpers.dpadPopupMenu
@@ -53,6 +54,7 @@ class AlarmsAdapter(
     private val editAlarm: (Any) -> Unit,
 ) : MyRecyclerViewAdapter(activity, recyclerView, editAlarm), ItemTouchHelperContract {
 
+    private val alarmRowsView = recyclerView
     private var startReorderDragListener: StartReorderDragListener
     private val togglePress = OkPress()
 
@@ -163,6 +165,37 @@ class AlarmsAdapter(
 
         val alpha = if (enabled) 1f else activity.dpadOffAlpha()
         listOf(binding.alarmTime, binding.alarmDays, binding.alarmLabel).forEach { it.alpha = alpha }
+    }
+
+    /**
+     * Keep the focused holder and list layout intact after an already committed
+     * state-only change. The shared model is authoritative for future binds.
+     */
+    internal fun applyCommittedAlarmState(updated: Alarm): Boolean {
+        val position = alarms.indexOfFirst { it.id == updated.id }
+        val current = alarms.getOrNull(position) ?: return false
+        if (!isAlarmStateOnlyChange(current, updated)) return false
+        if (current == updated) return true
+        alarms[position] = updated
+        alarmRowsView.findViewHolderForAdapterPosition(position)
+            ?.takeIf { it.itemId == updated.id.toLong() }
+            ?.let { holder ->
+                ItemAlarmBinding.bind(holder.itemView).apply {
+                    alarmSwitch.isChecked = updated.isEnabled
+                    showAlarmState(this, updated.isEnabled)
+                }
+            }
+        return true
+    }
+
+    /** Only retain structure when the ordered persistent IDs and all nonstate fields match. */
+    internal fun applyStateOnlyRefresh(updated: List<Alarm>): Boolean {
+        if (alarms.size != updated.size ||
+            alarms.indices.any { !isAlarmStateOnlyChange(alarms[it], updated[it]) }) return false
+        for (position in alarms.indices) {
+            if (alarms[position] != updated[position]) applyCommittedAlarmState(updated[position])
+        }
+        return true
     }
 
     fun confirmDelete(alarm: Alarm) {

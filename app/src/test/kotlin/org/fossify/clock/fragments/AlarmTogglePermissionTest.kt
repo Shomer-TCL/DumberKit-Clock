@@ -20,6 +20,20 @@ class AlarmTogglePermissionTest {
         org.junit.Assert.assertNull(alarmToggleDraft(previous, previous, false, 480))
     }
 
+    @Test fun retainedAlarmUpdatesRequireSameIdentityAndEveryNonstateField() {
+        val original = org.fossify.clock.models.Alarm(7, 485, 127, false, false, "", "", "Recurring")
+        val enabled = original.copy(isEnabled = true)
+        org.junit.Assert.assertTrue(isAlarmStateOnlyChange(original, enabled))
+        org.junit.Assert.assertTrue(isAlarmStateOnlyChange(enabled, original))
+        org.junit.Assert.assertTrue(isAlarmStateOnlyChange(original, original))
+        for (different in listOf(
+            enabled.copy(id = 8), enabled.copy(days = 64), enabled.copy(timeInMinutes = 486),
+            enabled.copy(label = "Other"), enabled.copy(vibrate = true),
+            enabled.copy(soundUri = "changed"), enabled.copy(soundTitle = "changed"),
+            enabled.copy(oneShot = true)
+        )) org.junit.Assert.assertFalse(isAlarmStateOnlyChange(original, different))
+    }
+
     @Test fun disablingNeverPromptsAndAppliesImmediately() {
         val events = mutableListOf<String>()
         dispatchAlarmToggle(

@@ -33,3 +33,8 @@ internal fun alarmToggleDraft(
     }
     return current.copy(isEnabled = enabling, days = day)
 }
+
+
+/** A state-only mutation cannot change any chronological/custom sort key or row contents. */
+internal fun isAlarmStateOnlyChange(old: org.fossify.clock.models.Alarm, updated: org.fossify.clock.models.Alarm): Boolean =
+    old == updated || old.copy(isEnabled = updated.isEnabled) == updated
