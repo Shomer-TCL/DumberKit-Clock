@@ -1,6 +1,5 @@
 package org.fossify.clock.fragments
 
-import androidx.recyclerview.widget.RecyclerView
 import org.fossify.clock.helpers.focusedAdapterPosition
 import org.fossify.clock.helpers.focusItem
 import org.fossify.clock.helpers.applyDpadFocusHighlight
@@ -255,14 +254,17 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
         }
     }
 
-    private fun setupAlarms() {
+    private fun setupAlarms(preferredFocusId: Int? = null, expectedFocusGeneration: Any = focusGeneration) {
         if (!this::binding.isInitialized || view !== binding.root) return
         val screen = binding
+        // Capture row identity before replacing the adapter data. A modal
+        // warning can temporarily move actual focus to the first list row.
+        val focusId = preferredFocusId ?: focusedAlarm()?.id
+        val focusTicket = expectedFocusGeneration
         val load = listRequests.begin()
         alarmLoadInFlight = true
         getSortedAlarms { sortedAlarms ->
             if (view !== screen.root || !listRequests.isCurrent(load)) return@getSortedAlarms
-            val oldAlarms = alarms
             alarms = sortedAlarms
             val safeActivity = activity as? SimpleActivity ?: return@getSortedAlarms
             var currAdapter = binding.alarmsList.adapter as? AlarmsAdapter
@@ -278,28 +280,31 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
                     binding.alarmsList.adapter = this
                 }
             } else {
-                // a refresh (e.g. after switching an alarm on) rebinds every row and the focus would jump to the
-                // first alarm: keep it on the same alarm
-                val focusedAlarmId = (binding.alarmsList.adapter as? AlarmsAdapter)
-                    ?.let { binding.alarmsList.focusedAdapterPosition() }
-                    ?.takeIf { it != RecyclerView.NO_POSITION }
-                    ?.let { oldAlarms.getOrNull(it)?.id }
                 currAdapter.apply {
                     updatePrimaryColor()
                     updateBackgroundColor(safeActivity.getProperBackgroundColor())
                     updateTextColor(safeActivity.getProperTextColor())
                     updateItems(alarms)
                 }
-                val newPosition = alarms.indexOfFirst { it.id == focusedAlarmId }
-                if (newPosition != -1) {
-                    val ticket = focusGeneration
-                    screen.alarmsList.post {
-                        screen.alarmsList.focusItem(newPosition) {
-                            ownsFocusRequest(screen, ticket) && listRequests.isCurrent(load) &&
-                                alarms.getOrNull(newPosition)?.id == focusedAlarmId &&
-                                screen.root.hasWindowFocus()
+                val newPosition = alarms.indexOfFirst { it.id == focusId }
+                if (newPosition != -1 && focusTicket === focusGeneration) {
+                    // A warning/permissions dialog may still own window focus
+                    // when its confirmation callback schedules the refresh.
+                    // Wait briefly for the same active main window rather than
+                    // abandoning restoration or forcing focus over the dialog.
+                    fun owns() = ownsFocusRequest(screen, focusTicket) &&
+                        listRequests.isCurrent(load) && alarms.getOrNull(newPosition)?.id == focusId
+                    fun restoreWhenWindowReturns(attempts: Int) {
+                        if (!owns()) return
+                        if (screen.root.hasWindowFocus()) {
+                            screen.alarmsList.focusItem(newPosition) {
+                                owns() && screen.root.hasWindowFocus()
+                            }
+                        } else if (attempts > 0) {
+                            screen.alarmsList.postDelayed({ restoreWhenWindowReturns(attempts - 1) }, 50L)
                         }
                     }
+                    screen.alarmsList.post { restoreWhenWindowReturns(30) }
                 }
             }
             binding.alarmsPlaceholder.beVisibleIf(alarms.isEmpty())
@@ -316,12 +321,13 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
     }
 
     private fun openEditAlarm(alarm: Alarm) {
+        val editorFocusTicket = focusGeneration
         currentEditAlarmDialog = EditAlarmDialog(
             activity as SimpleActivity,
             alarm,
             onDismiss = { currentEditAlarmDialog = null },
         ) { saved ->
-            setupAlarms()
+            setupAlarms(saved.id, editorFocusTicket)
             checkAlarmState(saved)
         }
     }
@@ -331,6 +337,7 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
         val screen = view ?: return
         val owner = Any()
         val id = expected.id
+        val toggleFocusTicket = focusGeneration
         toggleRequests[id] = owner
         fun claim(): Boolean {
             if (view !== screen || activity !== screenActivity || toggleRequests[id] !== owner) return false
@@ -360,10 +367,10 @@ class AlarmFragment : Fragment(), ToggleAlarmInterface, DpadScreen {
                 if (changed?.isEnabled == true) checkAlarmState(changed)
                 if (changed == null) screenActivity.toast(org.fossify.commons.R.string.unknown_error_occurred)
                 screenActivity.updateWidgets()
-                setupAlarms()
+                setupAlarms(id, toggleFocusTicket)
                 (activity as? MainActivity)?.updateClockTabAlarm()
             },
-            onDenied = { if (claim()) setupAlarms() },
+            onDenied = { if (claim()) setupAlarms(id, toggleFocusTicket) },
         )
     }
 

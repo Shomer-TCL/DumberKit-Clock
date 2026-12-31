@@ -435,6 +435,21 @@ def check_settings_tab_preference():
     wait_until("Restored Clock startup", lambda ui: resource(ui, "clock_time"))
 
 
+def focused_alarm_state(ui, label, expected_state):
+    labels = by_text(ui, label)
+    if not labels or not focus_matches(ui, labels):
+        return False
+    # Ignore the enclosing alarm list container; pair state with the actual
+    # selected card's bounds, not another alarm's ON/OFF indicator.
+    return any(
+        row.get("class", "").endswith("ViewGroup") and
+        any(contains(row, selected) for selected in labels) and
+        any(contains(row, state) and state.get("text") == expected_state
+            for state in resource(ui, "alarm_state"))
+        for row in resource(ui, "alarm_holder")
+    )
+
+
 def check_alarm():
     # Future synthetic alarm, deliberately far enough not to ring while testing.
     now = datetime.datetime.fromtimestamp(int(shell("date", "+%s")), tz=datetime.timezone.utc)
@@ -481,7 +496,7 @@ def check_alarm():
     key("DPAD_RIGHT")
     wait_until("Reverse tab retains synthetic alarm focus", lambda ui: focus_matches(ui, by_text(ui, "ShomerQAAlarm")) and footer(ui, "soft_center", "Turn off"))
     key("DPAD_CENTER")
-    wait_until("OK turns selected alarm OFF", lambda ui: focus_matches(ui, by_text(ui, "ShomerQAAlarm")) and footer(ui, "soft_center", "Turn on") and by_text(ui, "OFF"))
+    wait_until("OK turns selected alarm OFF", lambda ui: focused_alarm_state(ui, "ShomerQAAlarm", "OFF") and footer(ui, "soft_center", "Turn on"))
     key("DPAD_CENTER")
     # Preserve the upstream first-time alarm warning; acknowledge it once if
     # present, then require the original same-row ON state.
@@ -490,13 +505,13 @@ def check_alarm():
         or (by_text(ui, "OK") and resource(ui, "button1")))
     if not footer(enabled_or_warning, "soft_center", "Turn off"):
         choose_text("OK")
-    wait_until("OK turns selected alarm back ON", lambda ui: focus_matches(ui, by_text(ui, "ShomerQAAlarm")) and footer(ui, "soft_center", "Turn off") and by_text(ui, "ON"))
+    wait_until("OK turns selected alarm back ON", lambda ui: focused_alarm_state(ui, "ShomerQAAlarm", "ON") and footer(ui, "soft_center", "Turn off"))
     alarm_dump = shell("dumpsys", "alarm")
     assert PACKAGE in alarm_dump and "AlarmReceiver" in alarm_dump, "No Clock alarm receiver registration in AlarmManager state"
     screenshot("alarm-scheduled")
     assert_screenshot_palette("alarm-scheduled", (0xe2, 0xec, 0xf7))
     key("DPAD_CENTER")
-    wait_until("OK disables synthetic alarm again", lambda ui: footer(ui, "soft_center", "Turn on"))
+    wait_until("OK disables synthetic alarm again", lambda ui: focused_alarm_state(ui, "ShomerQAAlarm", "OFF") and footer(ui, "soft_center", "Turn on"))
     key("DPAD_LEFT")
     wait_until("Clock summary updates when selected alarm disabled", lambda ui: resource(ui, "clock_alarm"))
     print("PASS: direct alarm edit, reverse tab preserves focus, one-click on/off and real scheduling")

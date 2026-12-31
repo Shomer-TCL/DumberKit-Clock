@@ -59,6 +59,9 @@ class AlarmsAdapter(
     fun cancelTogglePress() = togglePress.cancel()
 
     init {
+        // RecyclerView's own layout-state restore follows the same alarm ID
+        // across dataset rebinds (and sorting) instead of an unrelated position.
+        setHasStableIds(true)
         setupDragListener(true)
         val touchHelper = ItemTouchHelper(ItemMoveCallback(this))
         touchHelper.attachToRecyclerView(recyclerView)
@@ -168,6 +171,8 @@ class AlarmsAdapter(
     }
 
     override fun getItemCount() = alarms.size
+
+    override fun getItemId(position: Int): Long = alarms[position].id.toLong()
 
     @SuppressLint("NotifyDataSetChanged")
     fun updateItems(newItems: ArrayList<Alarm>) {
