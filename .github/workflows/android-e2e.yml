@@ -76,7 +76,7 @@ jobs:
       - name: Build unsigned minified FOSS release and run the FOSS host unit tests
         run: |
           sdkmanager 'platforms;android-36' 'platform-tools' 'build-tools;36.0.0'
-          bash .github/scripts/gradle-retry.sh --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3g :app:testFossReleaseUnitTest :app:assembleFossRelease
+          bash .github/scripts/gradle-retry.sh --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3g :app:testFossDebugUnitTest :app:assembleFossRelease
       - name: Save pinned Android build tools
         if: github.event_name != 'pull_request' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || (startsWith(github.ref, 'refs/heads/shulem-') || startsWith(github.ref, 'refs/heads/Shulem/'))) && steps.shomer_sdk.outputs.cache-hit != 'true'
         continue-on-error: true
