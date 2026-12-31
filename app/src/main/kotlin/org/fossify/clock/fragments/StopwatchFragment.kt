@@ -30,7 +30,7 @@ import org.fossify.clock.helpers.STOPWATCH_LIVE_LAP_ID
 import org.fossify.clock.helpers.Stopwatch
 import org.fossify.clock.models.Lap
 import org.fossify.commons.dialogs.PermissionRequiredDialog
-import org.fossify.clock.helpers.dpadPopupTheme
+import org.fossify.clock.helpers.showClockSummaryDialog
 import org.fossify.clock.helpers.completedLapSummary
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beGone
@@ -255,11 +255,7 @@ class StopwatchFragment : Fragment(), DpadScreen {
             summary.best.formatStopwatchTime(true),
             summary.average.formatStopwatchTime(true)
         )
-        androidx.appcompat.app.AlertDialog.Builder(owner, owner.dpadPopupTheme())
-            .setTitle(R.string.dpad_clock_lap_summary)
-            .setMessage(message)
-            .setPositiveButton(android.R.string.ok, null)
-            .show()
+        owner.showClockSummaryDialog(getString(R.string.dpad_clock_lap_summary), message)
     }
 
     private fun addLap() {

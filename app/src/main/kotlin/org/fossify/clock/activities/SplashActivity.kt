@@ -3,10 +3,17 @@ package org.fossify.clock.activities
 import android.content.Intent
 import android.provider.AlarmClock
 import org.fossify.clock.helpers.*
+import org.fossify.clock.theme.ShomerTheme
 import org.fossify.commons.activities.BaseSplashActivity
 
 class SplashActivity : BaseSplashActivity() {
     override fun initActivity() {
+        // Commons 6.1.6 BaseSplashActivity writes its plain system light/dark
+        // background and text preferences immediately BEFORE initActivity().
+        // Remove those temporary values after that write, even when MainActivity
+        // is already alive and will only receive onNewIntent rather than onCreate.
+        // Explicit themes and a deliberately customized accent remain untouched.
+        ShomerTheme.dropFollowedColors(this)
         val request = intent
         val route = clockLaunchRoute(request?.action, request?.hasExtra(OPEN_TAB) == true)
         val destination = when (route) {

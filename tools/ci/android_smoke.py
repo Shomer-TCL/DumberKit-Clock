@@ -276,13 +276,26 @@ def choose_shomer_theme(name):
     wait_until("Clock after theme selection", lambda ui: resource(ui, "clock_time"))
 
 
+def assert_all_tab_palettes(mode, rgb):
+    for digit, tab, marker in (("2", "alarm", "alarm_fragment"), ("4", "timer", "timer_fragment"),
+                               ("3", "stopwatch", "stopwatch_time")):
+        key(digit)
+        scoped_screenshot(tab + "-" + mode, marker)
+        assert_screenshot_palette(tab + "-" + mode, rgb)
+    key("1")
+    wait_until("Returned to Clock after theme page checks", lambda ui: resource(ui, "clock_time"))
+
+
+
 def check_explicit_themes():
     choose_shomer_theme("Shomer Dark")
     scoped_screenshot("clock-explicit-dark", "clock_time")
     assert_screenshot_palette("clock-explicit-dark", (0x0b, 0x0e, 0x13))
+    assert_all_tab_palettes("explicit-dark", (0x0b, 0x0e, 0x13))
     choose_shomer_theme("Shomer Light")
     scoped_screenshot("clock-explicit-light", "clock_time")
     assert_screenshot_palette("clock-explicit-light", (0xe2, 0xec, 0xf7))
+    assert_all_tab_palettes("explicit-light", (0xe2, 0xec, 0xf7))
     choose_shomer_theme("Follow system")
 
 
@@ -332,6 +345,7 @@ def check_alarm():
     alarm_dump = shell("dumpsys", "alarm")
     assert PACKAGE in alarm_dump and "AlarmReceiver" in alarm_dump, "No Clock alarm receiver registration in AlarmManager state"
     screenshot("alarm-scheduled")
+    assert_screenshot_palette("alarm-scheduled", (0xe2, 0xec, 0xf7))
     key("DPAD_LEFT")
     # Verify Clock summary survives returning to the clock, without altering any real device.
     key("1")
@@ -349,20 +363,29 @@ def main():
     time.sleep(1)
     scoped_screenshot("clock-follow-system-dark", "clock_time")
     assert_screenshot_palette("clock-follow-system-dark", (0x0b, 0x0e, 0x13))
+    assert_all_tab_palettes("system-dark", (0x0b, 0x0e, 0x13))
     shell("cmd", "uimode", "night", "no")
     time.sleep(1)
     scoped_screenshot("clock-follow-system-light", "clock_time")
     assert_screenshot_palette("clock-follow-system-light", (0xe2, 0xec, 0xf7))
     key("SOFT_RIGHT")
     wait_until("Alarm tab", lambda ui: resource(ui, "alarms_list") or resource(ui, "alarms_placeholder") or resource(ui, "alarms_add"))
+    screenshot("alarm-system-light")
+    assert_screenshot_palette("alarm-system-light", (0xe2, 0xec, 0xf7))
     key("4")
     wait_until("Timer tab", lambda ui: resource(ui, "timers_list") or resource(ui, "timers_placeholder") or resource(ui, "timers_add"))
+    screenshot("timer-system-light")
+    assert_screenshot_palette("timer-system-light", (0xe2, 0xec, 0xf7))
     key("1")
     wait_until("Clock tab", lambda ui: resource(ui, "clock_time"))
     key("3")
     wait_until("Stopwatch tab", lambda ui: resource(ui, "stopwatch_time"))
+    screenshot("stopwatch-system-light")
+    assert_screenshot_palette("stopwatch-system-light", (0xe2, 0xec, 0xf7))
     start("-a", "org.fossify.clock.TOGGLE_STOPWATCH", "-p", PACKAGE)
     initial = elapsed(wait_until("stopped stopwatch", elapsed))
+    screenshot("stopwatch-shortcut-system-light")
+    assert_screenshot_palette("stopwatch-shortcut-system-light", (0xe2, 0xec, 0xf7))
     key("DPAD_CENTER")
     time.sleep(2)
     key("DPAD_RIGHT")
@@ -370,9 +393,12 @@ def main():
     screenshot("stopwatch-after-record-lap")
     key("DPAD_CENTER")
     screenshot("stopwatch-after-pause")
+    assert_screenshot_palette("stopwatch-after-pause", (0xe2, 0xec, 0xf7))
     paused = wait_until("paused elapsed time and saved lap", lambda ui: (
         bool(elapsed(ui)) and elapsed(ui) != initial and resource(ui, "lap_order")
     ))
+    lap_rows = resource(paused, "lap_order")
+    assert len(lap_rows) >= 2, "Completed and live lap rows must both fit on the compact screen"
     elapsed_at_pause = elapsed(paused)
     time.sleep(1)
     assert elapsed(snapshot()) == elapsed_at_pause, "Stopwatch did not remain paused"
@@ -381,6 +407,7 @@ def main():
         "Completed laps: 1" in n.get("text", "") and "Best:" in n.get("text", "") and "Average:" in n.get("text", "")
         for n in ui))
     screenshot("stopwatch-lap-summary")
+    assert_screenshot_palette("stopwatch-lap-summary", (0xf1, 0xf7, 0xfd))
     key("BACK")
     key("DPAD_LEFT")
     wait_until("reset time and cleared laps", lambda ui: elapsed(ui) == initial and not resource(ui, "lap_order"))
