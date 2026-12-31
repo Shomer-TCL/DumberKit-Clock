@@ -225,15 +225,38 @@ def check_timer_presets():
     wait_until("Timer page", lambda ui: resource(ui, "timers_list") or resource(ui, "timers_placeholder"))
     before = len(resource(snapshot(), "timer_time"))
     menu("Timer presets")
-    wait_until("Preset choices", lambda ui: by_text(ui, "1 min") and by_text(ui, "60 min"))
+    wait_until("Preset list opened", lambda ui: by_text(ui, "1 min") and by_text(ui, "5 min"))
+    # On the actual 240x320 screen the last radio option is below the viewport.
+    # Traverse the scrollable list physically, prove 60 is reachable, and verify
+    # that it creates the ordinary editable one-hour draft, not an automatic run.
+    move_to("60 minute preset", lambda ui: by_text(ui, "60 min"))
+    screenshot("timer-preset-60-focused")
+    key("DPAD_CENTER")
+    hour_draft = wait_until("Normal editable one-hour preset", lambda ui: resource(ui, "edit_timer_initial_time"))
+    hour_text = resource(hour_draft, "edit_timer_initial_time")[0]["text"]
+    assert hour_text == "01:00:00", hour_text
+    screenshot("timer-preset-60-edit")
+    key("BACK")
+    wait_until("Canceled one-hour preset", lambda ui: not resource(ui, "edit_timer_initial_time") and resource(ui, "timers_list"))
+    assert len(resource(snapshot(), "timer_time")) == before, "Canceled 60-minute preset created a timer"
+
+    menu("Timer presets")
+    wait_until("Preset list reopened", lambda ui: by_text(ui, "1 min") or by_text(ui, "60 min"))
     choose_text("1 min")
-    draft = wait_until("Normal editable preset", lambda ui: resource(ui, "edit_timer_initial_time"))
+    draft = wait_until("Normal editable one-minute preset", lambda ui: resource(ui, "edit_timer_initial_time"))
     preset = resource(draft, "edit_timer_initial_time")[0]["text"]
-    assert re.search(r"(^|:)0?1:00$", preset), preset
+    assert preset == "01:00", preset
     screenshot("timer-preset-edit")
+    choose_id("edit_timer_initial_time")
+    wait_until("Editable preset duration picker", lambda ui: resource(ui, "my_time_picker_seconds"))
+    screenshot("timer-preset-duration-picker")
+    key("BACK")
+    wait_until("Returned to unchanged timer draft", lambda ui: any(
+        node.get("text") == "01:00" for node in resource(ui, "edit_timer_initial_time")
+    ))
     key("BACK")
     wait_until("Canceled preset", lambda ui: not resource(ui, "edit_timer_initial_time") and resource(ui, "timers_list"))
-    assert len(resource(snapshot(), "timer_time")) == before, "Canceled preset created a timer"
+    assert len(resource(snapshot(), "timer_time")) == before, "Canceled one-minute preset created a timer"
     # Make a separate actual timer through the ordinary platform entry point, on this isolated device.
     start("-a", "android.intent.action.SET_TIMER", "-p", PACKAGE,
           "--ei", "android.intent.extra.alarm.LENGTH", "8",
@@ -242,21 +265,31 @@ def check_timer_presets():
     wait_until("Synthetic timer created", lambda ui: by_text(ui, "ShomerQATimer") or resource(ui, "timer_finished_time") or resource(ui, "timer_time"))
     # The documented SET_TIMER skip-UI path must start an 8-second timer; observe actual expiry.
     # Exact system alert UI may differ based on permission; retain notification evidence as fallback.
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + 30
     completed = False
+    full_screen = False
     while time.monotonic() < deadline:
-        ui = snapshot()
-        notifications = shell("dumpsys", "notification")
-        if resource(ui, "timer_finished_time") or (
+        try:
+            ui = snapshot()
+        except (ET.ParseError, subprocess.SubprocessError):
+            time.sleep(0.5)
+            continue
+        full_screen = bool(resource(ui, "timer_finished_time") and by_text(ui, "ShomerQATimer"))
+        # Notification carries the unique synthetic label as contentTitle and
+        # the same finished-timer tag; query only the isolated QA emulator.
+        notifications = shell("dumpsys", "notification", "--noredact")
+        if full_screen or (
             "clock.finished.timer" in notifications and PACKAGE in notifications
+            and "ShomerQATimer" in notifications
         ):
             completed = True
             screenshot("timer-finished")
             break
         time.sleep(1)
-    assert completed, "Synthetic timer did not produce completion evidence"
-    if resource(snapshot(), "timer_finished_time"):
+    assert completed, "Synthetic timer did not produce uniquely labeled completion evidence"
+    if full_screen:
         key("DPAD_RIGHT")
+        wait_until("Finished timer dismissed", lambda ui: not resource(ui, "timer_finished_time"))
     else:
         key("BACK")
 
